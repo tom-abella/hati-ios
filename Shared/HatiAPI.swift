@@ -2,12 +2,13 @@ import Foundation
 
 struct HatiAPIError: LocalizedError {
     let message: String
+    var status: Int? = nil
     var errorDescription: String? { message }
 }
 
 // MARK: - Database rows (PostgREST)
 
-struct TxRow: Decodable, Identifiable, Equatable {
+struct TxRow: Codable, Identifiable, Equatable {
     let id: String
     let type: String
     let amount: Int
@@ -20,7 +21,7 @@ struct TxRow: Decodable, Identifiable, Equatable {
     let deleted_at: String?
 }
 
-struct AccountRow: Decodable, Identifiable, Equatable {
+struct AccountRow: Codable, Identifiable, Equatable {
     let id: String
     let name: String
     let type: String
@@ -29,7 +30,7 @@ struct AccountRow: Decodable, Identifiable, Equatable {
     let deleted_at: String?
 }
 
-struct TransferRow: Decodable, Identifiable, Equatable {
+struct TransferRow: Codable, Identifiable, Equatable {
     let id: String
     let from_account_id: String
     let to_account_id: String
@@ -39,14 +40,14 @@ struct TransferRow: Decodable, Identifiable, Equatable {
     let deleted_at: String?
 }
 
-struct CardRow: Decodable, Identifiable, Equatable {
+struct CardRow: Codable, Identifiable, Equatable {
     let id: String
     let name: String
     let credit_limit: Int
     let deleted_at: String?
 }
 
-struct ReminderRow: Decodable, Identifiable, Equatable {
+struct ReminderRow: Codable, Identifiable, Equatable {
     let id: String
     let title: String
     let due_date: String?
@@ -60,13 +61,13 @@ struct ReminderRow: Decodable, Identifiable, Equatable {
     let repeat_monthly: Bool?
 }
 
-struct AllocationRow: Decodable, Equatable {
+struct AllocationRow: Codable, Equatable {
     let reminder_id: String
     let transaction_id: String
     let amount: Int
 }
 
-struct PlanRow: Decodable, Identifiable, Equatable {
+struct PlanRow: Codable, Identifiable, Equatable {
     let id: String
     let kind: String
     let name: String
@@ -101,8 +102,12 @@ struct HatiData {
 // MARK: - API
 
 struct HatiAPI {
-    let baseURL = URL(string: HatiConfig.supabaseURL)!
+    let baseURL: URL
     let key = HatiConfig.publishableKey
+
+    init(baseURL: URL? = nil) {
+        self.baseURL = baseURL ?? URL(string: HatiConfig.supabaseURL)!
+    }
 
     private struct AuthUser: Decodable {
         let id: String
@@ -181,7 +186,7 @@ struct HatiAPI {
             extraHeaders: ["Prefer": prefer]
         )
         guard (200...299).contains(http.statusCode) else {
-            throw HatiAPIError(message: errorMessage(from: data, fallback: fallback))
+            throw HatiAPIError(message: errorMessage(from: data, fallback: fallback), status: http.statusCode)
         }
     }
 
@@ -252,7 +257,7 @@ struct HatiAPI {
     private func getRows<T: Decodable>(_ path: String, query: String, token: String) async throws -> [T] {
         let (data, http) = try await send(path: path, query: query, bearer: token)
         guard (200...299).contains(http.statusCode) else {
-            throw HatiAPIError(message: errorMessage(from: data, fallback: "Could not load your data."))
+            throw HatiAPIError(message: errorMessage(from: data, fallback: "Could not load your data."), status: http.statusCode)
         }
         do {
             return try JSONDecoder().decode([T].self, from: data)
@@ -395,10 +400,10 @@ struct HatiAPI {
 
     // MARK: Accounts & transfers
 
-    func createAccount(session: HatiSession, name: String, type: String, openingBalance: Int, target: Int?) async throws -> HatiSession {
+    func createAccount(session: HatiSession, id: String, name: String, type: String, openingBalance: Int, target: Int?) async throws -> HatiSession {
         let active = try await validSession(session)
         var payload: [String: Any] = [
-            "id": HatiUUID.random(),
+            "id": id,
             "name": name,
             "type": type,
             "opening_balance": openingBalance,
@@ -421,10 +426,10 @@ struct HatiAPI {
         return active
     }
 
-    func createTransfer(session: HatiSession, from: String, to: String, amount: Int, date: String, note: String) async throws -> HatiSession {
+    func createTransfer(session: HatiSession, id: String, from: String, to: String, amount: Int, date: String, note: String) async throws -> HatiSession {
         let active = try await validSession(session)
         let payload: [String: Any] = [
-            "id": HatiUUID.random(),
+            "id": id,
             "from_account_id": from,
             "to_account_id": to,
             "amount": amount,
@@ -450,9 +455,9 @@ struct HatiAPI {
 
     // MARK: Cards
 
-    func createCard(session: HatiSession, name: String, limit: Int) async throws -> HatiSession {
+    func createCard(session: HatiSession, id: String, name: String, limit: Int) async throws -> HatiSession {
         let active = try await validSession(session)
-        let payload: [String: Any] = ["id": HatiUUID.random(), "name": name, "credit_limit": limit]
+        let payload: [String: Any] = ["id": id, "name": name, "credit_limit": limit]
         try await write(path: "rest/v1/cards", payload: payload, token: active.accessToken, fallback: "Could not save this card.")
         return active
     }
@@ -471,10 +476,10 @@ struct HatiAPI {
 
     // MARK: Recurring plans
 
-    func createPlan(session: HatiSession, payload: [String: Any]) async throws -> HatiSession {
+    func createPlan(session: HatiSession, id: String, payload: [String: Any]) async throws -> HatiSession {
         let active = try await validSession(session)
         var body = payload
-        body["id"] = HatiUUID.random()
+        body["id"] = id
         try await write(path: "rest/v1/recurring_plans", payload: body, token: active.accessToken, fallback: "Could not save this plan.")
         return active
     }

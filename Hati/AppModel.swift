@@ -39,11 +39,16 @@ final class AppModel: ObservableObject {
     @Published var isDemo = false
     @Published var notificationsEnabled = false
     @Published var reminderRepeats: [String: ReminderRepeat] = [:]
+    /// Changes made on this phone that still need to be sent to Supabase.
+    @Published var pendingOps: [PendingOp] = []
+    @Published var isOffline = false
     private var hasServerRepeatColumn = false
+    private var refreshQueued = false
 
-    let api = HatiAPI()
+    let api: HatiAPI
 
-    init() {
+    init(api: HatiAPI = HatiAPI()) {
+        self.api = api
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--demo") {
             seedDemo()
@@ -53,8 +58,15 @@ final class AppModel: ObservableObject {
         session = HatiStore.session()
         snapshot = HatiStore.snapshot()
         reminderRepeats = HatiStore.reminderRepeats()
+        pendingOps = HatiStore.pendingOps()
         notificationsEnabled = UserDefaults.standard.bool(forKey: "hati.notifications.enabled")
+        // Show what was saved on this phone straight away (works offline).
+        if let stored = session, let cache = HatiStore.localCache(), cache.userId == stored.userId {
+            applyCache(cache)
+        }
     }
+
+    var pendingCount: Int { pendingOps.count }
 
     #if DEBUG
     private func seedDemo() {
@@ -171,21 +183,15 @@ final class AppModel: ObservableObject {
         return reminder.repeat_monthly ?? false
     }
 
-    private func setReminderRepeat(id: String, monthly: Bool, notifyTime: String) async {
+    private func setReminderRepeat(id: String, monthly: Bool, notifyTime: String) {
         let time = notifyTime.trimmingCharacters(in: .whitespacesAndNewlines)
         var repeats = reminderRepeats
         repeats[id] = ReminderRepeat(monthly: monthly, notifyTime: time.isEmpty ? nil : time)
         reminderRepeats = repeats
         HatiStore.saveReminderRepeats(repeats)
-        // When the repeat_monthly column exists and is writable (SQL update applied), store it in Supabase too.
+        // When the repeat_monthly column exists and is writable (SQL update applied), sync it too.
         if hasServerRepeatColumn {
-            do {
-                try await apply { session in
-                    try await self.api.setReminderRepeatMonthly(session: session, id: id, monthly: monthly)
-                }
-            } catch {
-                // Keep the on-device setting when the server update isn't available.
-            }
+            enqueue(kind: "reminder.repeat", data: ["id": id, "monthly": monthly])
         }
     }
 
@@ -232,8 +238,7 @@ final class AppModel: ObservableObject {
         defer { authBusy = false }
         do {
             let fresh = try await api.signIn(email: e, password: password)
-            session = fresh
-            HatiStore.save(session: fresh)
+            adoptSession(fresh)
             await refresh()
         } catch {
             recordFriendly(error)
@@ -253,8 +258,7 @@ final class AppModel: ObservableObject {
         do {
             let result = try await api.signUp(email: e, password: password)
             if let fresh = result.session {
-                session = fresh
-                HatiStore.save(session: fresh)
+                adoptSession(fresh)
                 await refresh()
             } else {
                 info = result.message
@@ -286,8 +290,31 @@ final class AppModel: ObservableObject {
         reminderRepeats = [:]
         HatiStore.clearReminderRepeats()
         hasServerRepeatColumn = false
+        pendingOps = []
+        isOffline = false
+        HatiStore.clearOfflineData()
+        selectedMonth = HatiDate.monthKey()
+        didLoad = false
         await HatiNotifications.clear()
         WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    private func adoptSession(_ fresh: HatiSession) {
+        let cachedUser = HatiStore.localCache()?.userId
+        if let cachedUser, cachedUser != fresh.userId {
+            HatiStore.clearOfflineData()
+            pendingOps = []
+            transactions = []
+            accounts = []
+            transfers = []
+            cards = []
+            reminders = []
+            allocations = []
+            plans = []
+            didLoad = false
+        }
+        session = fresh
+        HatiStore.save(session: fresh)
     }
 
     // MARK: Loading
@@ -305,11 +332,30 @@ final class AppModel: ObservableObject {
 
     func refresh() async {
         if isDemo { return }
-        guard let current = latestSession() else { return }
-        if isLoading { return }
+        guard latestSession() != nil else { return }
+        if isLoading {
+            refreshQueued = true
+            return
+        }
         isLoading = true
-        defer { isLoading = false }
+        defer {
+            isLoading = false
+            if refreshQueued {
+                refreshQueued = false
+                Task { await self.refresh() }
+            }
+        }
         do {
+            var syncWarning: String?
+            // 1. Send the changes made on this phone (queued while offline), oldest first.
+            if !pendingOps.isEmpty, let current = latestSession() {
+                let result = try await syncPendingOps(session: current)
+                session = result.session
+                HatiStore.save(session: result.session)
+                syncWarning = result.warning
+            }
+            guard let current = latestSession() else { return }
+            // 2. Pull the latest records from Supabase.
             var (data, active) = try await api.loadAll(session: current)
             let posted = try await postDueIncomeIfNeeded(data: data, session: active)
             if posted {
@@ -327,7 +373,8 @@ final class AppModel: ObservableObject {
             session = active
             HatiStore.save(session: active)
             apply(data)
-            error = nil
+            isOffline = false
+            error = syncWarning
             WidgetCenter.shared.reloadAllTimelines()
             await HatiNotifications.reschedule(reminders: activeReminders, plans: activePlans)
         } catch let apiError as HatiAPIError where apiError.message.lowercased().contains("sign in again") {
@@ -338,9 +385,81 @@ final class AppModel: ObservableObject {
             // The view task or the app lifecycle cancelled this refresh; not an error.
         } catch let urlError as URLError where urlError.code == .cancelled {
             // An in-flight request was cancelled by the system (section change / app backgrounded).
+        } catch let urlError as URLError where isConnectivityError(urlError) {
+            showOfflineState()
         } catch {
             recordFriendly(error)
         }
+    }
+
+    private func isConnectivityError(_ error: URLError) -> Bool {
+        switch error.code {
+        case .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost,
+             .dnsLookupFailed, .timedOut, .dataNotAllowed, .internationalRoamingOff:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Keeps the on-device data usable when the network is unavailable and explains what will sync.
+    private func showOfflineState() {
+        isOffline = true
+        if !didLoad, let current = session, let cache = HatiStore.localCache(), cache.userId == current.userId {
+            applyCache(cache)
+        }
+        let count = pendingOps.count
+        error = count == 0
+            ? "You're offline. Showing the data saved on this phone."
+            : "You're offline. \(count) change\(count == 1 ? "" : "s") saved on this phone and will sync when you're back online."
+    }
+
+    private func localData() -> HatiData {
+        HatiData(
+            transactions: transactions,
+            accounts: accounts,
+            transfers: transfers,
+            cards: cards,
+            reminders: reminders,
+            allocations: allocations,
+            plans: plans,
+            hasRepeatColumn: hasServerRepeatColumn
+        )
+    }
+
+    /// Rebuilds the widget/derived snapshot from the records held on this phone.
+    private func rebuildSnapshotFromLocal() {
+        let fresh = HatiBuilder.snapshot(from: localData())
+        snapshot = fresh
+        HatiStore.save(fresh)
+    }
+
+    private func applyCache(_ cache: HatiLocalCache) {
+        transactions = cache.transactions
+        accounts = cache.accounts
+        transfers = cache.transfers
+        cards = cache.cards
+        reminders = cache.reminders
+        allocations = cache.allocations
+        plans = cache.plans
+        hasServerRepeatColumn = cache.hasRepeatColumn
+        didLoad = true
+        rebuildSnapshotFromLocal()
+    }
+
+    private func saveLocalCache() {
+        guard let current = session, !isDemo else { return }
+        HatiStore.saveLocalCache(HatiLocalCache(
+            userId: current.userId,
+            transactions: transactions,
+            accounts: accounts,
+            transfers: transfers,
+            cards: cards,
+            reminders: reminders,
+            allocations: allocations,
+            plans: plans,
+            hasRepeatColumn: hasServerRepeatColumn
+        ))
     }
 
     private func apply(_ data: HatiData) {
@@ -356,6 +475,7 @@ final class AppModel: ObservableObject {
         snapshot = fresh
         HatiStore.save(fresh)
         didLoad = true
+        saveLocalCache()
     }
 
     private func apply(_ call: @escaping (HatiSession) async throws -> HatiSession) async throws {
@@ -365,6 +485,151 @@ final class AppModel: ObservableObject {
         HatiStore.save(session: active)
         await refresh()
         if session == nil, let message = error { throw HatiAPIError(message: message) }
+    }
+
+    /// Applies a change on this phone right away (optimistically), saves it locally and queues it
+    /// for Supabase. Online, the queue is sent right away; offline it waits for the next refresh.
+    private func commitChange() async {
+        rebuildSnapshotFromLocal()
+        saveLocalCache()
+        await refresh()
+    }
+
+    func enqueue(kind: String, data: [String: Any]) {
+        pendingOps.append(PendingOp(kind: kind, data: data))
+        HatiStore.savePendingOps(pendingOps)
+    }
+
+    /// Sends queued changes in order. Network errors stop the run and keep the remaining ops;
+    /// changes the server rejects (4xx other than auth/rate-limit) are dropped with a message.
+    private func syncPendingOps(session: HatiSession) async throws -> (session: HatiSession, warning: String?) {
+        var active = session
+        var remaining: [PendingOp] = []
+        var warning: String?
+        var stopped = false
+        let ops = pendingOps
+        for (index, op) in ops.enumerated() {
+            if stopped {
+                remaining.append(op)
+                continue
+            }
+            do {
+                active = try await replay(op, session: active)
+            } catch let apiError as HatiAPIError {
+                if let status = apiError.status, (400..<500).contains(status), status != 401, status != 429 {
+                    // The server rejected this change (validation or conflict): drop it, keep the rest.
+                    // The repeat flag also lives on the phone, so a rejected repeat update (e.g. the
+                    // repeat_monthly grant hasn't been applied yet) is ignored silently.
+                    if op.kind != "reminder.repeat", warning == nil {
+                        warning = apiError.message
+                    }
+                } else {
+                    remaining.append(op)
+                    stopped = true
+                }
+            } catch is CancellationError {
+                remaining.append(op)
+                stopped = true
+            } catch {
+                // Network problem: keep this change and everything after it for the next try.
+                remaining.append(contentsOf: ops[index...])
+                pendingOps = remaining
+                HatiStore.savePendingOps(remaining)
+                throw error
+            }
+        }
+        pendingOps = remaining
+        HatiStore.savePendingOps(remaining)
+        if !remaining.isEmpty, warning == nil {
+            self.error = "Some changes could not be sent yet. Pull to refresh to try again."
+        }
+        return (active, warning)
+    }
+
+    private func replay(_ op: PendingOp, session: HatiSession) async throws -> HatiSession {
+        let d = op.data
+        switch op.kind {
+        case "tx.create":
+            return try await api.createTransaction(
+                session: session,
+                id: d["id"]?.stringValue ?? "",
+                type: d["type"]?.stringValue ?? "expense",
+                amountCentavos: d["amount"]?.intValue ?? 0,
+                category: d["category"]?.stringValue ?? "",
+                date: d["date"]?.stringValue ?? HatiDate.today(),
+                accountName: d["account"]?.stringValue ?? "",
+                accountId: d["account_id"]?.stringValue,
+                cardId: d["card_id"]?.stringValue ?? "",
+                note: d["note"]?.stringValue ?? "",
+                ignoreDuplicates: d["ignoreDuplicates"]?.boolValue ?? false
+            )
+        case "tx.update":
+            return try await api.updateTransaction(session: session, id: d["id"]?.stringValue ?? "", changes: d["changes"]?.objectValue?.mapValues { $0.anyValue } ?? [:])
+        case "tx.delete":
+            return try await api.deleteTransaction(session: session, id: d["id"]?.stringValue ?? "")
+        case "account.create":
+            return try await api.createAccount(
+                session: session,
+                id: d["id"]?.stringValue ?? "",
+                name: d["name"]?.stringValue ?? "",
+                type: d["type"]?.stringValue ?? "cash",
+                openingBalance: d["opening_balance"]?.intValue ?? 0,
+                target: d["target_amount"]?.intValue
+            )
+        case "account.update":
+            return try await api.updateAccount(
+                session: session,
+                id: d["id"]?.stringValue ?? "",
+                name: d["name"]?.stringValue ?? "",
+                type: d["type"]?.stringValue ?? "cash",
+                openingBalance: d["opening_balance"]?.intValue ?? 0,
+                target: d["target_amount"]?.intValue,
+                deletedAt: d["deleted_at"]?.stringValue
+            )
+        case "transfer.create":
+            return try await api.createTransfer(
+                session: session,
+                id: d["id"]?.stringValue ?? "",
+                from: d["from"]?.stringValue ?? "",
+                to: d["to"]?.stringValue ?? "",
+                amount: d["amount"]?.intValue ?? 0,
+                date: d["date"]?.stringValue ?? HatiDate.today(),
+                note: d["note"]?.stringValue ?? ""
+            )
+        case "transfer.delete":
+            return try await api.deleteTransfer(session: session, id: d["id"]?.stringValue ?? "")
+        case "card.create":
+            return try await api.createCard(session: session, id: d["id"]?.stringValue ?? "", name: d["name"]?.stringValue ?? "", limit: d["credit_limit"]?.intValue ?? 0)
+        case "card.update":
+            return try await api.updateCard(session: session, id: d["id"]?.stringValue ?? "", name: d["name"]?.stringValue ?? "", limit: d["credit_limit"]?.intValue ?? 0)
+        case "card.delete":
+            return try await api.deleteCard(session: session, id: d["id"]?.stringValue ?? "")
+        case "plan.create":
+            return try await api.createPlan(session: session, id: d["id"]?.stringValue ?? "", payload: d["payload"]?.objectValue?.mapValues { $0.anyValue } ?? [:])
+        case "plan.update":
+            return try await api.updatePlan(session: session, id: d["id"]?.stringValue ?? "", changes: d["changes"]?.objectValue?.mapValues { $0.anyValue } ?? [:])
+        case "reminder.save":
+            return try await api.saveReminder(
+                session: session,
+                id: d["id"]?.stringValue ?? "",
+                title: d["title"]?.stringValue ?? "",
+                dueDate: d["due_date"]?.stringValue ?? HatiDate.today(),
+                paid: d["paid"]?.boolValue ?? false,
+                cardId: d["card_id"]?.stringValue ?? "",
+                amount: d["amount"]?.intValue ?? 0,
+                sendAt: d["send_at"]?.stringValue,
+                version: d["version"]?.stringValue ?? HatiUUID.random(),
+                previousVersion: d["previous_version"]?.stringValue,
+                deleted: d["deleted"]?.boolValue ?? false,
+                statementDate: d["statement_closing_date"]?.stringValue,
+                primaryIds: d["primary_ids"]?.arrayValue?.compactMap { $0.stringValue } ?? [],
+                supplementaryIds: d["supplementary_ids"]?.arrayValue?.compactMap { $0.stringValue } ?? []
+            )
+        case "reminder.repeat":
+            return try await api.setReminderRepeatMonthly(session: session, id: d["id"]?.stringValue ?? "", monthly: d["monthly"]?.boolValue ?? false)
+        default:
+            return session
+        }
     }
 
     /// Posts salary plan occurrences that are due on or before today (deterministic IDs, same as the web app).
@@ -414,20 +679,24 @@ final class AppModel: ObservableObject {
         card: CardRow?,
         note: String
     ) async throws {
-        try await apply { session in
-            try await self.api.createTransaction(
-                session: session,
-                id: HatiUUID.random(),
-                type: type,
-                amountCentavos: amountCentavos,
-                category: category,
-                date: date,
-                accountName: account?.name ?? "",
-                accountId: account?.id,
-                cardId: card?.id ?? "",
-                note: note
-            )
-        }
+        let id = HatiUUID.random()
+        transactions.insert(
+            TxRow(id: id, type: type, amount: amountCentavos, category: category, date: date, account: account?.name ?? "", note: note, card_id: card?.id ?? "", account_id: account?.id, deleted_at: nil),
+            at: 0
+        )
+        enqueue(kind: "tx.create", data: [
+            "id": id,
+            "type": type,
+            "amount": amountCentavos,
+            "category": category,
+            "date": date,
+            "account": account?.name ?? "",
+            "account_id": account?.id ?? NSNull(),
+            "card_id": card?.id ?? "",
+            "note": note,
+            "ignoreDuplicates": false,
+        ])
+        await commitChange()
     }
 
     func updateTransaction(
@@ -439,8 +708,9 @@ final class AppModel: ObservableObject {
         account: AccountRow?,
         note: String
     ) async throws {
+        let isCardTx = !(tx.card_id ?? "").isEmpty
         var changes: [String: Any] = ["category": category, "note": note]
-        if (tx.card_id ?? "").isEmpty {
+        if !isCardTx {
             changes["type"] = type
             changes["amount"] = amountCentavos
             changes["date"] = date
@@ -448,19 +718,29 @@ final class AppModel: ObservableObject {
             changes["account_id"] = account?.id ?? NSNull()
             changes["card_id"] = ""
         }
-        try await apply { session in
-            try await self.api.updateTransaction(session: session, id: tx.id, changes: changes)
+        if let index = transactions.firstIndex(where: { $0.id == tx.id }) {
+            let old = transactions[index]
+            transactions[index] = TxRow(
+                id: old.id,
+                type: isCardTx ? old.type : type,
+                amount: isCardTx ? old.amount : amountCentavos,
+                category: category,
+                date: isCardTx ? old.date : date,
+                account: isCardTx ? old.account : (account?.name ?? ""),
+                note: note,
+                card_id: old.card_id,
+                account_id: isCardTx ? old.account_id : account?.id,
+                deleted_at: old.deleted_at
+            )
         }
+        enqueue(kind: "tx.update", data: ["id": tx.id, "changes": changes])
+        await commitChange()
     }
 
     func deleteTransaction(_ tx: TxRow) async {
-        do {
-            try await apply { session in
-                try await self.api.deleteTransaction(session: session, id: tx.id)
-            }
-        } catch {
-            recordFriendly(error)
-        }
+        transactions.removeAll { $0.id == tx.id }
+        enqueue(kind: "tx.delete", data: ["id": tx.id])
+        await commitChange()
     }
 
     // MARK: Accounts, transfers, money movements
@@ -470,9 +750,16 @@ final class AppModel: ObservableObject {
         guard !cleanName.isEmpty else { throw HatiAPIError(message: "Enter an account name.") }
         guard cleanName.count <= 80 else { throw HatiAPIError(message: "Keep the account name to 80 characters or fewer.") }
         let cleanTarget = type == "savings" ? target : nil
-        try await apply { session in
-            try await self.api.createAccount(session: session, name: cleanName, type: type, openingBalance: openingBalance, target: cleanTarget)
-        }
+        let id = HatiUUID.random()
+        accounts.append(AccountRow(id: id, name: cleanName, type: type, opening_balance: openingBalance, target_amount: cleanTarget, deleted_at: nil))
+        enqueue(kind: "account.create", data: [
+            "id": id,
+            "name": cleanName,
+            "type": type,
+            "opening_balance": openingBalance,
+            "target_amount": cleanTarget ?? NSNull(),
+        ])
+        await commitChange()
     }
 
     func updateAccount(_ account: AccountRow, name: String, type: String, openingBalance: Int, target: Int?) async throws {
@@ -480,92 +767,97 @@ final class AppModel: ObservableObject {
         guard !cleanName.isEmpty else { throw HatiAPIError(message: "Enter an account name.") }
         guard cleanName.count <= 80 else { throw HatiAPIError(message: "Keep the account name to 80 characters or fewer.") }
         let cleanTarget = type == "savings" ? target : nil
-        try await apply { session in
-            try await self.api.updateAccount(session: session, id: account.id, name: cleanName, type: type, openingBalance: openingBalance, target: cleanTarget, deletedAt: nil)
+        if let index = accounts.firstIndex(where: { $0.id == account.id }) {
+            accounts[index] = AccountRow(id: account.id, name: cleanName, type: type, opening_balance: openingBalance, target_amount: cleanTarget, deleted_at: nil)
         }
+        enqueue(kind: "account.update", data: [
+            "id": account.id,
+            "name": cleanName,
+            "type": type,
+            "opening_balance": openingBalance,
+            "target_amount": cleanTarget ?? NSNull(),
+            "deleted_at": NSNull(),
+        ])
+        await commitChange()
     }
 
     func removeAccount(_ account: AccountRow) async {
-        do {
-            try await apply { session in
-                try await self.api.updateAccount(
-                    session: session,
-                    id: account.id,
-                    name: account.name,
-                    type: account.type,
-                    openingBalance: account.opening_balance,
-                    target: account.target_amount,
-                    deletedAt: HatiDate.isoString(Date())
-                )
-            }
-        } catch {
-            recordFriendly(error)
-        }
+        accounts.removeAll { $0.id == account.id }
+        enqueue(kind: "account.update", data: [
+            "id": account.id,
+            "name": account.name,
+            "type": account.type,
+            "opening_balance": account.opening_balance,
+            "target_amount": account.target_amount ?? NSNull(),
+            "deleted_at": HatiDate.isoString(Date()),
+        ])
+        await commitChange()
     }
 
     func addMoney(to account: AccountRow, amountCentavos: Int, date: String, category: String, note: String) async throws {
         guard amountCentavos > 0 else { throw HatiAPIError(message: "Enter an amount greater than zero.") }
         let cleanCategory = category.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanCategory.isEmpty else { throw HatiAPIError(message: "Enter a category.") }
-        try await apply { session in
-            try await self.api.createTransaction(
-                session: session,
-                id: HatiUUID.random(),
-                type: "income",
-                amountCentavos: amountCentavos,
-                category: cleanCategory,
-                date: date,
-                accountName: account.name,
-                accountId: account.id,
-                cardId: "",
-                note: note.trimmingCharacters(in: .whitespacesAndNewlines)
-            )
-        }
+        let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let id = HatiUUID.random()
+        transactions.insert(
+            TxRow(id: id, type: "income", amount: amountCentavos, category: cleanCategory, date: date, account: account.name, note: cleanNote, card_id: "", account_id: account.id, deleted_at: nil),
+            at: 0
+        )
+        enqueue(kind: "tx.create", data: [
+            "id": id,
+            "type": "income",
+            "amount": amountCentavos,
+            "category": cleanCategory,
+            "date": date,
+            "account": account.name,
+            "account_id": account.id,
+            "card_id": "",
+            "note": cleanNote,
+            "ignoreDuplicates": false,
+        ])
+        await commitChange()
     }
 
     func withdraw(from account: AccountRow, amountCentavos: Int, date: String, category: String, note: String) async throws {
         guard amountCentavos > 0 else { throw HatiAPIError(message: "Enter an amount greater than zero.") }
         let cleanCategory = category.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanCategory.isEmpty else { throw HatiAPIError(message: "Enter a category.") }
-        try await apply { session in
-            try await self.api.createTransaction(
-                session: session,
-                id: HatiUUID.random(),
-                type: "expense",
-                amountCentavos: amountCentavos,
-                category: cleanCategory,
-                date: date,
-                accountName: account.name,
-                accountId: account.id,
-                cardId: "",
-                note: note.trimmingCharacters(in: .whitespacesAndNewlines)
-            )
-        }
+        let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let id = HatiUUID.random()
+        transactions.insert(
+            TxRow(id: id, type: "expense", amount: amountCentavos, category: cleanCategory, date: date, account: account.name, note: cleanNote, card_id: "", account_id: account.id, deleted_at: nil),
+            at: 0
+        )
+        enqueue(kind: "tx.create", data: [
+            "id": id,
+            "type": "expense",
+            "amount": amountCentavos,
+            "category": cleanCategory,
+            "date": date,
+            "account": account.name,
+            "account_id": account.id,
+            "card_id": "",
+            "note": cleanNote,
+            "ignoreDuplicates": false,
+        ])
+        await commitChange()
     }
 
     func addTransfer(from: AccountRow, to: AccountRow, amountCentavos: Int, date: String, note: String) async throws {
         guard from.id != to.id else { throw HatiAPIError(message: "Choose two different accounts.") }
         guard amountCentavos > 0 else { throw HatiAPIError(message: "Enter an amount greater than zero.") }
-        try await apply { session in
-            try await self.api.createTransfer(
-                session: session,
-                from: from.id,
-                to: to.id,
-                amount: amountCentavos,
-                date: date,
-                note: note.trimmingCharacters(in: .whitespacesAndNewlines)
-            )
-        }
+        let id = HatiUUID.random()
+        let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        transfers.insert(TransferRow(id: id, from_account_id: from.id, to_account_id: to.id, amount: amountCentavos, date: date, note: cleanNote, deleted_at: nil), at: 0)
+        enqueue(kind: "transfer.create", data: ["id": id, "from": from.id, "to": to.id, "amount": amountCentavos, "date": date, "note": cleanNote])
+        await commitChange()
     }
 
     func deleteTransfer(_ transfer: TransferRow) async {
-        do {
-            try await apply { session in
-                try await self.api.deleteTransfer(session: session, id: transfer.id)
-            }
-        } catch {
-            recordFriendly(error)
-        }
+        transfers.removeAll { $0.id == transfer.id }
+        enqueue(kind: "transfer.delete", data: ["id": transfer.id])
+        await commitChange()
     }
 
     // MARK: Cards
@@ -575,28 +867,27 @@ final class AppModel: ObservableObject {
         guard !cleanName.isEmpty else { throw HatiAPIError(message: "Enter a card name.") }
         guard cleanName.count <= 80 else { throw HatiAPIError(message: "Keep the card name to 80 characters or fewer.") }
         guard limit > 0 else { throw HatiAPIError(message: "Enter a credit limit greater than zero.") }
-        try await apply { session in
-            try await self.api.createCard(session: session, name: cleanName, limit: limit)
-        }
+        let id = HatiUUID.random()
+        cards.append(CardRow(id: id, name: cleanName, credit_limit: limit, deleted_at: nil))
+        enqueue(kind: "card.create", data: ["id": id, "name": cleanName, "credit_limit": limit])
+        await commitChange()
     }
 
     func updateCard(_ card: CardRow, name: String, limit: Int) async throws {
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanName.isEmpty else { throw HatiAPIError(message: "Enter a card name.") }
         guard limit > 0 else { throw HatiAPIError(message: "Enter a credit limit greater than zero.") }
-        try await apply { session in
-            try await self.api.updateCard(session: session, id: card.id, name: cleanName, limit: limit)
+        if let index = cards.firstIndex(where: { $0.id == card.id }) {
+            cards[index] = CardRow(id: card.id, name: cleanName, credit_limit: limit, deleted_at: nil)
         }
+        enqueue(kind: "card.update", data: ["id": card.id, "name": cleanName, "credit_limit": limit])
+        await commitChange()
     }
 
     func removeCard(_ card: CardRow) async {
-        do {
-            try await apply { session in
-                try await self.api.deleteCard(session: session, id: card.id)
-            }
-        } catch {
-            recordFriendly(error)
-        }
+        cards.removeAll { $0.id == card.id }
+        enqueue(kind: "card.delete", data: ["id": card.id])
+        await commitChange()
     }
 
     // MARK: Recurring plans
@@ -679,53 +970,82 @@ final class AppModel: ObservableObject {
         return payload
     }
 
+    private func planRow(from payload: [String: Any]) -> PlanRow? {
+        guard JSONSerialization.isValidJSONObject(payload), let data = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
+        return try? JSONDecoder().decode(PlanRow.self, from: data)
+    }
+
+    private func copyPlan(_ plan: PlanRow, nextDate: String? = nil, paused: Bool? = nil) -> PlanRow {
+        PlanRow(
+            id: plan.id,
+            kind: plan.kind,
+            name: plan.name,
+            amount: plan.amount,
+            category: plan.category,
+            account_id: plan.account_id,
+            card_id: plan.card_id,
+            frequency: plan.frequency,
+            day_one: plan.day_one,
+            day_two: plan.day_two,
+            weekday: plan.weekday,
+            start_date: plan.start_date,
+            end_date: plan.end_date,
+            next_date: nextDate ?? plan.next_date,
+            send_time: plan.send_time,
+            auto_post: plan.auto_post,
+            paused: paused ?? plan.paused,
+            deleted_at: plan.deleted_at
+        )
+    }
+
     func addPlan(_ values: PlanValues) async throws {
-        let payload = try planPayload(from: values, existing: nil)
-        try await apply { session in
-            try await self.api.createPlan(session: session, payload: payload)
+        var payload = try planPayload(from: values, existing: nil)
+        let id = HatiUUID.random()
+        payload["id"] = id
+        if let row = planRow(from: payload) {
+            plans.append(row)
+            plans.sort { $0.next_date < $1.next_date }
         }
+        enqueue(kind: "plan.create", data: ["id": id, "payload": payload])
+        await commitChange()
     }
 
     func updatePlan(_ plan: PlanRow, values: PlanValues) async throws {
         var payload = try planPayload(from: values, existing: plan)
+        payload["id"] = plan.id
         payload["deleted_at"] = NSNull()
-        try await apply { session in
-            try await self.api.updatePlan(session: session, id: plan.id, changes: payload)
+        if let row = planRow(from: payload), let index = plans.firstIndex(where: { $0.id == plan.id }) {
+            plans[index] = row
+            plans.sort { $0.next_date < $1.next_date }
         }
+        enqueue(kind: "plan.update", data: ["id": plan.id, "changes": payload])
+        await commitChange()
     }
 
     func skipPlan(_ plan: PlanRow) async {
-        do {
-            try await apply { session in
-                let schedule = PlanSchedule(plan: plan)
-                let nextDate = HatiRecurrence.nextOnOrAfter(schedule, from: HatiDate.addDays(plan.next_date, 1))
-                var changes: [String: Any] = ["next_date": nextDate ?? plan.next_date]
-                if nextDate == nil { changes["paused"] = true }
-                return try await self.api.updatePlan(session: session, id: plan.id, changes: changes)
-            }
-        } catch {
-            recordFriendly(error)
+        let schedule = PlanSchedule(plan: plan)
+        let nextDate = HatiRecurrence.nextOnOrAfter(schedule, from: HatiDate.addDays(plan.next_date, 1))
+        var changes: [String: Any] = ["next_date": nextDate ?? plan.next_date]
+        if nextDate == nil { changes["paused"] = true }
+        if let index = plans.firstIndex(where: { $0.id == plan.id }) {
+            plans[index] = copyPlan(plan, nextDate: nextDate ?? plan.next_date, paused: nextDate == nil ? true : plan.paused)
         }
+        enqueue(kind: "plan.update", data: ["id": plan.id, "changes": changes])
+        await commitChange()
     }
 
     func togglePlanPause(_ plan: PlanRow) async {
-        do {
-            try await apply { session in
-                try await self.api.updatePlan(session: session, id: plan.id, changes: ["paused": !plan.paused])
-            }
-        } catch {
-            recordFriendly(error)
+        if let index = plans.firstIndex(where: { $0.id == plan.id }) {
+            plans[index] = copyPlan(plan, paused: !plan.paused)
         }
+        enqueue(kind: "plan.update", data: ["id": plan.id, "changes": ["paused": !plan.paused]])
+        await commitChange()
     }
 
     func deletePlan(_ plan: PlanRow) async {
-        do {
-            try await apply { session in
-                try await self.api.updatePlan(session: session, id: plan.id, changes: ["deleted_at": HatiDate.isoString(Date())])
-            }
-        } catch {
-            recordFriendly(error)
-        }
+        plans.removeAll { $0.id == plan.id }
+        enqueue(kind: "plan.update", data: ["id": plan.id, "changes": ["deleted_at": HatiDate.isoString(Date())]])
+        await commitChange()
     }
 
     func payBill(_ plan: PlanRow, amountCentavos: Int, date: String, note: String) async throws {
@@ -736,27 +1056,33 @@ final class AppModel: ObservableObject {
         let card = activeCards.first { $0.id == plan.card_id }
         let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalNote = cleanNote.isEmpty ? plan.name : cleanNote
-        try await apply { session in
-            var active = try await self.api.createTransaction(
-                session: session,
-                id: transactionId,
-                type: "expense",
-                amountCentavos: amountCentavos,
-                category: plan.category,
-                date: date,
-                accountName: account?.name ?? "",
-                accountId: account?.id,
-                cardId: card?.id ?? "",
-                note: finalNote,
-                ignoreDuplicates: true
+        if !transactions.contains(where: { $0.id == transactionId }) {
+            transactions.insert(
+                TxRow(id: transactionId, type: "expense", amount: amountCentavos, category: plan.category, date: date, account: account?.name ?? "", note: finalNote, card_id: card?.id ?? "", account_id: account?.id, deleted_at: nil),
+                at: 0
             )
-            let schedule = PlanSchedule(plan: plan)
-            let nextDate = HatiRecurrence.nextOnOrAfter(schedule, from: HatiDate.addDays(occurrence, 1))
-            var changes: [String: Any] = ["next_date": nextDate ?? plan.next_date]
-            if nextDate == nil { changes["paused"] = true }
-            active = try await self.api.updatePlan(session: active, id: plan.id, changes: changes)
-            return active
+            enqueue(kind: "tx.create", data: [
+                "id": transactionId,
+                "type": "expense",
+                "amount": amountCentavos,
+                "category": plan.category,
+                "date": date,
+                "account": account?.name ?? "",
+                "account_id": account?.id ?? NSNull(),
+                "card_id": card?.id ?? "",
+                "note": finalNote,
+                "ignoreDuplicates": true,
+            ])
         }
+        let schedule = PlanSchedule(plan: plan)
+        let nextDate = HatiRecurrence.nextOnOrAfter(schedule, from: HatiDate.addDays(occurrence, 1))
+        var changes: [String: Any] = ["next_date": nextDate ?? plan.next_date]
+        if nextDate == nil { changes["paused"] = true }
+        if let index = plans.firstIndex(where: { $0.id == plan.id }) {
+            plans[index] = copyPlan(plan, nextDate: nextDate ?? plan.next_date, paused: nextDate == nil ? true : plan.paused)
+        }
+        enqueue(kind: "plan.update", data: ["id": plan.id, "changes": changes])
+        await commitChange()
     }
 
     // MARK: Reminders
@@ -768,6 +1094,37 @@ final class AppModel: ObservableObject {
             throw HatiAPIError(message: "Enter a valid notification time.")
         }
         return HatiDate.isoString(date)
+    }
+
+    private func reminderOp(
+        id: String,
+        title: String,
+        dueDate: String,
+        paid: Bool,
+        cardId: String,
+        amount: Int,
+        sendAt: String?,
+        version: String,
+        previousVersion: String?,
+        deleted: Bool,
+        statementDate: String?,
+        primaryIds: [String]
+    ) -> [String: Any] {
+        [
+            "id": id,
+            "title": title,
+            "due_date": dueDate,
+            "paid": paid,
+            "card_id": cardId,
+            "amount": amount,
+            "send_at": sendAt ?? NSNull(),
+            "version": version,
+            "previous_version": previousVersion ?? NSNull(),
+            "deleted": deleted,
+            "statement_closing_date": statementDate ?? NSNull(),
+            "primary_ids": primaryIds,
+            "supplementary_ids": [String](),
+        ]
     }
 
     @discardableResult
@@ -786,25 +1143,28 @@ final class AppModel: ObservableObject {
         let amount = card == nil ? 0 : amountCentavos
         let id = HatiUUID.random()
         let version = HatiUUID.random()
-        try await apply { session in
-            try await self.api.saveReminder(
-                session: session,
-                id: id,
-                title: cleanTitle,
-                dueDate: dueDate,
-                paid: false,
-                cardId: cardId,
-                amount: amount,
-                sendAt: sendAt,
-                version: version,
-                previousVersion: nil,
-                deleted: false,
-                statementDate: statement.isEmpty ? nil : statement,
-                primaryIds: [],
-                supplementaryIds: []
-            )
-        }
-        await setReminderRepeat(id: id, monthly: repeatMonthly, notifyTime: notifyTime)
+        let statementValue: String? = statement.isEmpty ? nil : statement
+        reminders.append(ReminderRow(
+            id: id,
+            title: cleanTitle,
+            due_date: dueDate,
+            paid: false,
+            card_id: cardId,
+            amount: amount,
+            send_at: sendAt,
+            version: version,
+            deleted_at: nil,
+            statement_closing_date: statementValue,
+            repeat_monthly: hasServerRepeatColumn ? repeatMonthly : nil
+        ))
+        reminders.sort { ($0.due_date ?? "") < ($1.due_date ?? "") }
+        enqueue(kind: "reminder.save", data: reminderOp(
+            id: id, title: cleanTitle, dueDate: dueDate, paid: false, cardId: cardId, amount: amount,
+            sendAt: sendAt, version: version, previousVersion: nil, deleted: false,
+            statementDate: statementValue, primaryIds: []
+        ))
+        setReminderRepeat(id: id, monthly: repeatMonthly, notifyTime: notifyTime)
+        await commitChange()
         return id
     }
 
@@ -825,25 +1185,29 @@ final class AppModel: ObservableObject {
         }
         guard let previousVersion = reminder.version else { throw HatiAPIError(message: "This reminder changed. Pull to refresh and try again.") }
         let newVersion = HatiUUID.random()
-        try await apply { session in
-            try await self.api.saveReminder(
-                session: session,
+        let statementValue: String? = statement.isEmpty ? nil : statement
+        if let index = reminders.firstIndex(where: { $0.id == reminder.id }) {
+            reminders[index] = ReminderRow(
                 id: reminder.id,
                 title: cleanTitle,
-                dueDate: dueDate,
+                due_date: dueDate,
                 paid: reminder.paid,
-                cardId: cardId,
+                card_id: cardId,
                 amount: amount,
-                sendAt: sendAt,
+                send_at: sendAt,
                 version: newVersion,
-                previousVersion: previousVersion,
-                deleted: false,
-                statementDate: statement.isEmpty ? nil : statement,
-                primaryIds: [],
-                supplementaryIds: []
+                deleted_at: nil,
+                statement_closing_date: statementValue,
+                repeat_monthly: hasServerRepeatColumn ? repeatMonthly : reminder.repeat_monthly
             )
         }
-        await setReminderRepeat(id: reminder.id, monthly: repeatMonthly, notifyTime: notifyTime)
+        enqueue(kind: "reminder.save", data: reminderOp(
+            id: reminder.id, title: cleanTitle, dueDate: dueDate, paid: reminder.paid, cardId: cardId, amount: amount,
+            sendAt: sendAt, version: newVersion, previousVersion: previousVersion, deleted: false,
+            statementDate: statementValue, primaryIds: []
+        ))
+        setReminderRepeat(id: reminder.id, monthly: repeatMonthly, notifyTime: notifyTime)
+        await commitChange()
     }
 
     func toggleReminderPaid(_ reminder: ReminderRow, primaryIds: [String] = []) async throws {
@@ -852,49 +1216,45 @@ final class AppModel: ObservableObject {
         let cardId = reminder.card_id ?? ""
         let statement = reminder.statement_closing_date
         let dueDate = reminder.due_date ?? HatiDate.today()
+        let amount = reminder.amount ?? 0
         let monthly = isMonthlyReminder(reminder)
+
+        func replaceLocal(due: String, paid: Bool, sendAt: String?, version: String) {
+            guard let index = reminders.firstIndex(where: { $0.id == reminder.id }) else { return }
+            reminders[index] = ReminderRow(
+                id: reminder.id,
+                title: reminder.title,
+                due_date: due,
+                paid: paid,
+                card_id: cardId,
+                amount: amount,
+                send_at: sendAt,
+                version: version,
+                deleted_at: nil,
+                statement_closing_date: statement,
+                repeat_monthly: reminder.repeat_monthly
+            )
+        }
 
         if newPaid && monthly {
             // Mark paid and immediately move the due date to next month (same day, clamped).
             // The reminder stays paid ("Undo payment") until the new month starts.
             let paidVersion = HatiUUID.random()
+            let finalVersion = HatiUUID.random()
             let nextDue = HatiDate.addMonths(dueDate, 1)
-            try await apply { session in
-                var active = try await self.api.saveReminder(
-                    session: session,
-                    id: reminder.id,
-                    title: reminder.title,
-                    dueDate: dueDate,
-                    paid: true,
-                    cardId: cardId,
-                    amount: reminder.amount ?? 0,
-                    sendAt: reminder.send_at,
-                    version: paidVersion,
-                    previousVersion: previousVersion,
-                    deleted: false,
-                    statementDate: statement,
-                    primaryIds: primaryIds,
-                    supplementaryIds: []
-                )
-                active = try await self.api.saveReminder(
-                    session: active,
-                    id: reminder.id,
-                    title: reminder.title,
-                    dueDate: nextDue,
-                    paid: true,
-                    cardId: cardId,
-                    amount: reminder.amount ?? 0,
-                    sendAt: reminder.send_at,
-                    version: HatiUUID.random(),
-                    previousVersion: paidVersion,
-                    deleted: false,
-                    statementDate: statement,
-                    primaryIds: [],
-                    supplementaryIds: []
-                )
-                return active
-            }
+            replaceLocal(due: nextDue, paid: true, sendAt: reminder.send_at, version: finalVersion)
+            enqueue(kind: "reminder.save", data: reminderOp(
+                id: reminder.id, title: reminder.title, dueDate: dueDate, paid: true, cardId: cardId, amount: amount,
+                sendAt: reminder.send_at, version: paidVersion, previousVersion: previousVersion, deleted: false,
+                statementDate: statement, primaryIds: primaryIds
+            ))
+            enqueue(kind: "reminder.save", data: reminderOp(
+                id: reminder.id, title: reminder.title, dueDate: nextDue, paid: true, cardId: cardId, amount: amount,
+                sendAt: reminder.send_at, version: finalVersion, previousVersion: paidVersion, deleted: false,
+                statementDate: statement, primaryIds: []
+            ))
             setPreviousDue(id: reminder.id, previous: dueDate)
+            await commitChange()
             return
         }
 
@@ -904,25 +1264,15 @@ final class AppModel: ObservableObject {
             let restoredSendAt: String? = notifyTime.isEmpty
                 ? reminder.send_at
                 : HatiDate.manilaDateTime(date: previousDue, time: notifyTime).map { HatiDate.isoString($0) }
-            try await apply { session in
-                try await self.api.saveReminder(
-                    session: session,
-                    id: reminder.id,
-                    title: reminder.title,
-                    dueDate: previousDue,
-                    paid: false,
-                    cardId: cardId,
-                    amount: reminder.amount ?? 0,
-                    sendAt: restoredSendAt,
-                    version: HatiUUID.random(),
-                    previousVersion: previousVersion,
-                    deleted: false,
-                    statementDate: statement,
-                    primaryIds: [],
-                    supplementaryIds: []
-                )
-            }
+            let newVersion = HatiUUID.random()
+            replaceLocal(due: previousDue, paid: false, sendAt: restoredSendAt, version: newVersion)
+            enqueue(kind: "reminder.save", data: reminderOp(
+                id: reminder.id, title: reminder.title, dueDate: previousDue, paid: false, cardId: cardId, amount: amount,
+                sendAt: restoredSendAt, version: newVersion, previousVersion: previousVersion, deleted: false,
+                statementDate: statement, primaryIds: []
+            ))
             setPreviousDue(id: reminder.id, previous: nil)
+            await commitChange()
             return
         }
 
@@ -931,24 +1281,13 @@ final class AppModel: ObservableObject {
         }
         let ids = newPaid ? primaryIds : []
         let newVersion = HatiUUID.random()
-        try await apply { session in
-            try await self.api.saveReminder(
-                session: session,
-                id: reminder.id,
-                title: reminder.title,
-                dueDate: dueDate,
-                paid: newPaid,
-                cardId: cardId,
-                amount: reminder.amount ?? 0,
-                sendAt: reminder.send_at,
-                version: newVersion,
-                previousVersion: previousVersion,
-                deleted: false,
-                statementDate: statement,
-                primaryIds: ids,
-                supplementaryIds: []
-            )
-        }
+        replaceLocal(due: dueDate, paid: newPaid, sendAt: reminder.send_at, version: newVersion)
+        enqueue(kind: "reminder.save", data: reminderOp(
+            id: reminder.id, title: reminder.title, dueDate: dueDate, paid: newPaid, cardId: cardId, amount: amount,
+            sendAt: reminder.send_at, version: newVersion, previousVersion: previousVersion, deleted: false,
+            statementDate: statement, primaryIds: ids
+        ))
+        await commitChange()
     }
 
     /// Paid monthly reminders reset to unpaid once their due month arrives (or has passed):
@@ -1017,30 +1356,18 @@ final class AppModel: ObservableObject {
     }
 
     func deleteReminder(_ reminder: ReminderRow) async {
-        do {
-            try await apply { session in
-                try await self.api.saveReminder(
-                    session: session,
-                    id: reminder.id,
-                    title: reminder.title,
-                    dueDate: reminder.due_date ?? HatiDate.today(),
-                    paid: reminder.paid,
-                    cardId: reminder.card_id ?? "",
-                    amount: reminder.amount ?? 0,
-                    sendAt: reminder.send_at,
-                    version: HatiUUID.random(),
-                    previousVersion: reminder.version,
-                    deleted: true,
-                    statementDate: reminder.statement_closing_date,
-                    primaryIds: [],
-                    supplementaryIds: []
-                )
-            }
-            await setReminderRepeat(id: reminder.id, monthly: false, notifyTime: "")
-            clearReminderRepeat(id: reminder.id)
-        } catch {
-            recordFriendly(error)
-        }
+        reminders.removeAll { $0.id == reminder.id }
+        enqueue(kind: "reminder.save", data: reminderOp(
+            id: reminder.id, title: reminder.title, dueDate: reminder.due_date ?? HatiDate.today(), paid: reminder.paid,
+            cardId: reminder.card_id ?? "", amount: reminder.amount ?? 0, sendAt: reminder.send_at,
+            version: HatiUUID.random(), previousVersion: reminder.version, deleted: true,
+            statementDate: reminder.statement_closing_date, primaryIds: []
+        ))
+        clearReminderRepeat(id: reminder.id)
+        // Drop any queued repeat-flag change for this reminder (the delete above removes the row).
+        pendingOps.removeAll { $0.kind == "reminder.repeat" && $0.data["id"]?.stringValue == reminder.id }
+        HatiStore.savePendingOps(pendingOps)
+        await commitChange()
     }
 
     /// Purchases on a card up to a statement closing date that are not yet allocated to a paid statement.
@@ -1131,8 +1458,8 @@ final class AppModel: ObservableObject {
         let text = error.localizedDescription
         if let urlError = error as? URLError {
             if urlError.code == .cancelled { return "" }
-            if [.notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .timedOut, .notConnectedToInternet].contains(urlError.code) {
-                return "You appear to be offline. Check your connection and try again."
+            if isConnectivityError(urlError) {
+                return "You're offline. Changes are saved on this phone and will sync when you're back online."
             }
         }
         if text.lowercased() == "cancelled" || text.lowercased() == "canceled" { return "" }

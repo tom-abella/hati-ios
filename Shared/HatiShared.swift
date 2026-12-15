@@ -77,6 +77,112 @@ struct ReminderRepeat: Codable, Equatable {
     var previousDue: String? = nil
 }
 
+// MARK: - Offline storage (local cache + queued changes)
+
+/// Minimal JSON value used to persist queued API changes.
+enum HatiJSON: Codable, Equatable {
+    case string(String)
+    case int(Int)
+    case double(Double)
+    case bool(Bool)
+    case null
+    case array([HatiJSON])
+    case object([String: HatiJSON])
+
+    init(any value: Any) {
+        switch value {
+        case let v as String: self = .string(v)
+        case let v as NSNumber:
+            if CFGetTypeID(v) == CFBooleanGetTypeID() {
+                self = .bool(v.boolValue)
+            } else if v.doubleValue == Double(v.intValue) {
+                self = .int(v.intValue)
+            } else {
+                self = .double(v.doubleValue)
+            }
+        case let v as [Any]: self = .array(v.map { HatiJSON(any: $0) })
+        case let v as [String: Any]: self = .object(v.mapValues { HatiJSON(any: $0) })
+        default: self = .null
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null; return }
+        if let v = try? c.decode(Bool.self) { self = .bool(v); return }
+        if let v = try? c.decode(Int.self) { self = .int(v); return }
+        if let v = try? c.decode(Double.self) { self = .double(v); return }
+        if let v = try? c.decode(String.self) { self = .string(v); return }
+        if let v = try? c.decode([HatiJSON].self) { self = .array(v); return }
+        if let v = try? c.decode([String: HatiJSON].self) { self = .object(v); return }
+        throw DecodingError.dataCorruptedError(in: c, debugDescription: "Unsupported JSON value")
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .string(let v): try c.encode(v)
+        case .int(let v): try c.encode(v)
+        case .double(let v): try c.encode(v)
+        case .bool(let v): try c.encode(v)
+        case .null: try c.encodeNil()
+        case .array(let v): try c.encode(v)
+        case .object(let v): try c.encode(v)
+        }
+    }
+
+    var anyValue: Any {
+        switch self {
+        case .string(let v): return v
+        case .int(let v): return v
+        case .double(let v): return v
+        case .bool(let v): return v
+        case .null: return NSNull()
+        case .array(let v): return v.map { $0.anyValue }
+        case .object(let v): return v.mapValues { $0.anyValue }
+        }
+    }
+
+    var stringValue: String? { if case .string(let v) = self { return v }; return nil }
+    var intValue: Int? {
+        switch self {
+        case .int(let v): return v
+        case .double(let v): return Int(v)
+        default: return nil
+        }
+    }
+    var boolValue: Bool? { if case .bool(let v) = self { return v }; return nil }
+    var arrayValue: [HatiJSON]? { if case .array(let v) = self { return v }; return nil }
+    var objectValue: [String: HatiJSON]? { if case .object(let v) = self { return v }; return nil }
+}
+
+/// A change made on this device that still needs to be sent to Supabase.
+struct PendingOp: Codable, Identifiable, Equatable {
+    var id: String = HatiUUID.random()
+    let kind: String
+    let data: [String: HatiJSON]
+    var createdAt: Date = Date()
+
+    init(kind: String, data: [String: Any]) {
+        self.kind = kind
+        self.data = data.mapValues { HatiJSON(any: $0) }
+    }
+}
+
+/// Full copy of the user's records stored on the phone so the app works offline.
+struct HatiLocalCache: Codable, Equatable {
+    var userId: String
+    var transactions: [TxRow]
+    var accounts: [AccountRow]
+    var transfers: [TransferRow]
+    var cards: [CardRow]
+    var reminders: [ReminderRow]
+    var allocations: [AllocationRow]
+    var plans: [PlanRow]
+    var hasRepeatColumn: Bool
+    var savedAt: Date = Date()
+}
+
 // MARK: - Shared storage (App Group)
 
 enum HatiStore {
@@ -148,6 +254,56 @@ enum HatiStore {
     static func clearReminderRepeats() {
         defaults.removeObject(forKey: repeatsKey)
     }
+
+    // MARK: Offline cache & pending changes (files in the App Group container)
+
+    private static var containerURL: URL {
+        let fm = FileManager.default
+        if let group = fm.containerURL(forSecurityApplicationGroupIdentifier: HatiConfig.appGroup) {
+            try? fm.createDirectory(at: group, withIntermediateDirectories: true)
+            if fm.isWritableFile(atPath: group.path) { return group }
+        }
+        let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        try? fm.createDirectory(at: docs, withIntermediateDirectories: true)
+        return docs
+    }
+
+    private static var cacheURL: URL { containerURL.appendingPathComponent("hati-local-cache.json") }
+    private static var pendingURL: URL { containerURL.appendingPathComponent("hati-pending-ops.json") }
+
+    static func localCache() -> HatiLocalCache? {
+        guard let data = try? Data(contentsOf: cacheURL) else { return nil }
+        return try? decoder.decode(HatiLocalCache.self, from: data)
+    }
+
+    static func saveLocalCache(_ cache: HatiLocalCache) {
+        _ = containerURL
+        if let data = try? encoder.encode(cache) {
+            try? data.write(to: cacheURL, options: .atomic)
+        }
+    }
+
+    static func pendingOps() -> [PendingOp] {
+        guard let data = try? Data(contentsOf: pendingURL) else { return [] }
+        return (try? decoder.decode([PendingOp].self, from: data)) ?? []
+    }
+
+    static func savePendingOps(_ ops: [PendingOp]) {
+        _ = containerURL
+        if ops.isEmpty {
+            try? FileManager.default.removeItem(at: pendingURL)
+        } else if let data = try? encoder.encode(ops) {
+            try? data.write(to: pendingURL, options: .atomic)
+        }
+    }
+
+    static func clearOfflineData() {
+        try? FileManager.default.removeItem(at: cacheURL)
+        try? FileManager.default.removeItem(at: pendingURL)
+    }
+
+    /// Filesystem path of the cached records file (for diagnostics).
+    static var offlineCachePath: String { cacheURL.path }
 }
 
 // MARK: - Formatting

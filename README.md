@@ -38,6 +38,12 @@ account (email + password). No backend changes are needed.
   repeat flag is stored on-device (App Group); if you apply
   `sql/20261215000000_reminder_repeat_monthly.sql` in Supabase (adds `repeat_monthly`),
   the app detects the column automatically and stores the flag in Supabase too.
+- Offline use: the phone keeps a full copy of your records (`hati-local-cache.json` in the
+  App Group container) and every action is applied locally first, then queued as a pending
+  change (`hati-pending-ops.json`). A banner shows "Offline · N changes waiting to sync".
+  When the network is back, the next load (open, pull-to-refresh, Refresh button, Sync now)
+  sends the queued changes oldest-first, then pulls fresh data. Changes the server rejects
+  (e.g. a conflict) are dropped and their message shown. Signing out clears both files.
 - **Widget** (small + medium) — net this month, income/spent, accounts total, available
   credit, next bill (or top category), due-reminder badge, updated time. Refreshes its own
   timeline every ~30 minutes by calling Supabase directly and refreshes the session if needed.

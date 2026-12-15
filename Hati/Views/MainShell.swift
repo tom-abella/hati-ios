@@ -23,6 +23,11 @@ struct MainShell: View {
                 .padding(.top, 8)
                 .padding(.bottom, 10)
             sectionBar
+            if model.isOffline || model.pendingCount > 0 {
+                offlineBar
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 8)
+            }
             switch section {
             case .overview:
                 OverviewSection()
@@ -136,6 +141,41 @@ struct MainShell: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 6)
         }
+    }
+
+    private var offlineBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: model.isOffline ? "wifi.slash" : "arrow.triangle.2.circlepath")
+                .font(.system(size: 12, weight: .semibold))
+            Text(offlineBarText)
+                .font(.system(size: 12, weight: .medium))
+            Spacer(minLength: 8)
+            if model.pendingCount > 0 {
+                Button {
+                    Task { await model.refresh() }
+                } label: {
+                    Text(model.isOffline ? "Retry" : "Sync now")
+                        .font(.system(size: 12, weight: .semibold))
+                        .underline()
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .foregroundStyle(HatiFormat.deepInk)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(Color(red: 0xff / 255.0, green: 0xf5 / 255.0, blue: 0xde / 255.0))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(red: 0xea / 255.0, green: 0xd9 / 255.0, blue: 0xae / 255.0), lineWidth: 1))
+    }
+
+    private var offlineBarText: String {
+        let count = model.pendingCount
+        let changes = "\(count) change\(count == 1 ? "" : "s") waiting to sync"
+        if model.isOffline {
+            return count > 0 ? "Offline · \(changes)" : "Offline · showing data saved on this phone"
+        }
+        return changes
     }
 
     private func countBadge(_ count: Int) -> some View {
