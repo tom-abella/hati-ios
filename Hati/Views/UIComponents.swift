@@ -253,8 +253,13 @@ struct HatiSwipeRow<Content: View>: View {
         self.content = content()
     }
 
-    private var revealWidth: CGFloat {
+    private var actionsWidth: CGFloat {
         CGFloat(actions.count) * 66 + CGFloat(max(0, actions.count - 1)) * 5
+    }
+
+    /// Actions width plus a breathing gap so the slid row's right-side text doesn't touch them.
+    private var revealWidth: CGFloat {
+        actionsWidth + 10
     }
 
     var body: some View {
