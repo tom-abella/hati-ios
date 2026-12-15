@@ -357,6 +357,9 @@ final class AppModel: ObservableObject {
             }
         }
         do {
+            // Pick up changes written by Shortcuts intents or the widget since our last load.
+            let diskPending = HatiStore.pendingOps()
+            if diskPending != pendingOps { pendingOps = diskPending }
             var syncWarning: String?
             // 1. Send the changes made on this phone (queued while offline), oldest first.
             if !pendingOps.isEmpty, let current = latestSession() {
@@ -416,7 +419,8 @@ final class AppModel: ObservableObject {
     /// Keeps the on-device data usable when the network is unavailable and explains what will sync.
     private func showOfflineState() {
         isOffline = true
-        if !didLoad, let current = session, let cache = HatiStore.localCache(), cache.userId == current.userId {
+        if let current = session, let cache = HatiStore.localCache(), cache.userId == current.userId {
+            // Reload from disk so changes made by Shortcuts intents show up even without a network.
             applyCache(cache)
         }
         let count = pendingOps.count

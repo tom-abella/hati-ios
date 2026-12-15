@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct HatiApp: App {
     @StateObject private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -11,6 +12,13 @@ struct HatiApp: App {
                 .preferredColorScheme(.light)
                 .onOpenURL { url in
                     model.open(url)
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    // When coming back from a Shortcut/automation (or the background), reload so
+                    // changes made outside the app are visible right away.
+                    if phase == .active {
+                        Task { await model.refresh() }
+                    }
                 }
         }
     }
