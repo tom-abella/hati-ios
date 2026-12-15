@@ -162,7 +162,7 @@ while preserving safety and explicit approval requirements.
 
 ## What this is
 
-Native SwiftUI companion app for the Hati budget web app (`~/Documents/GitHub/Hati`, Next.js PWA) plus a WidgetKit extension. It talks directly to the same Supabase project (PostgREST + `save_payment_reminder_v3` RPC) as the signed-in user — no custom backend. iOS 17+, iPhone only.
+Native SwiftUI companion app for the Hati budget web app (`~/Documents/GitHub/Hati`, Next.js PWA) plus a WidgetKit extension and App Intents for Shortcuts. It talks directly to the same Supabase project (PostgREST + `save_payment_reminder_v3` RPC) as the signed-in user — no custom backend. iOS 17+, iPhone only. Repo is public: https://github.com/tom-abella/hati-ios
 
 - Bundle IDs: `com.abella-tl.hati` (app), `com.abella-tl.hati.widget` (extension)
 - App Group: `group.com.abella-tl.hati`; development team `5YX23S56TZ`
@@ -170,12 +170,13 @@ Native SwiftUI companion app for the Hati budget web app (`~/Documents/GitHub/Ha
 
 ## Layout
 
-- `Shared/` — compiled into BOTH targets: `HatiShared.swift` (session/snapshot models, `HatiStore`, offline cache + `PendingOp`, `HatiJSON`, `HatiLink`, formatting), `HatiAPI.swift` (Codable row structs, PostgREST client, `HatiBuilder.snapshot`), `HatiLogic.swift` (recurrence/plans, parity with web app), `HatiConfig.swift`, `HatiMark.swift` (logo).
-- `Hati/` — app target: `HatiApp.swift` (scenePhase refresh + `onOpenURL`), `AppModel.swift` (all state + mutations, offline queue, sync), `HatiIntents.swift` (App Intents / App Shortcuts), `Notifications.swift`, `Views/*`.
-- `HatiWidget/HatiWidget.swift` — provider + four widgets: `HatiSummaryWidget` (all six tabs), `HatiOverviewWidget`, `HatiDuesWidget`, `HatiTransactionsWidget` (all small/medium/large).
+- `Shared/` — compiled into BOTH targets: `HatiShared.swift` (session/snapshot models, `HatiStore`, offline cache + `PendingOp`, `HatiJSON`, `HatiLink`, formatting), `HatiAPI.swift` (Codable row structs, PostgREST client, `HatiBuilder.snapshot`), `HatiLogic.swift` (recurrence/plans, parity with web app), `HatiSplit.swift` (Split models, `HatiSplitCache`, pure `SplitMath`), `HatiConfig.swift`, `HatiMark.swift` (logo).
+- `Hati/` — app target: `HatiApp.swift` (scenePhase refresh + `onOpenURL`), `AppModel.swift` (all state + mutations, offline queue, sync), `HatiIntents.swift` (App Intents / App Shortcuts), `Notifications.swift`, `Views/*` (`SplitView.swift` holds all Split screens).
+- `HatiWidget/HatiWidget.swift` — provider + four widgets: `HatiSummaryWidget` (all six tabs as tiles/cards), `HatiOverviewWidget`, `HatiDuesWidget`, `HatiTransactionsWidget` (all small/medium/large).
 - `Shared/HatiConfig.local.swift` — git-ignored real Supabase URL + publishable key. Never commit it; `Shared/HatiConfig.local.swift.example` is the tracked template.
 - `sql/20261215000000_reminder_repeat_monthly.sql` — idempotent migration for `repeat_monthly` + `grant update (repeat_monthly) … to authenticated`.
-- `screenshots/` — rendered widget previews.
+- `sql/20261215100000_expense_breakdowns.sql` — idempotent migration creating `expense_breakdowns`, `breakdown_participants`, `breakdown_expenses` with RLS + grants.
+- `screenshots/` — widget previews (`widget-*.png`) and Split previews (`split-*.png`).
 
 ## Build, install, verify
 
@@ -194,42 +195,45 @@ xcrun devicectl device install app --device <YOUR-IPHONE-UDID> build/DerivedData
 xcrun devicectl device process launch --device <YOUR-IPHONE-UDID> com.abella-tl.hati
 ```
 
-- The iOS Simulator may render black on some Intel Macs; verify UI by rendering widget views on macOS with `ImageRenderer` into `screenshots/`. Keep the preview harness in a scratch directory outside the repo: split `HatiWidget.swift` at `// MARK: - Widget configuration`, compile with `swiftc -target x86_64-apple-macos14.0` + the `Shared` files including `HatiConfig.local.swift`, render small/medium/large at 155×155, 329×155, 329×345 pt. `Link` draws as a yellow placeholder under ImageRenderer on macOS, so widget views guard `Link` with `#if canImport(UIKit)`.
-- Behavior tests: compile a small `@main` Swift harness against `Hati/AppModel.swift` + `Shared/*.swift` for macOS (`swiftc -parse-as-library -target x86_64-apple-macos14.0`), stub `HatiNotifications` and `HatiSection`, create a temporary confirmed user with the service-role admin API, run, then delete the user. Never print keys.
+- The iOS Simulator may render black on some Intel Macs; verify UI by rendering views on macOS with `ImageRenderer` into `screenshots/`. Keep preview harnesses in a scratch directory outside the repo:
+  - Widgets: split `HatiWidget.swift` at `// MARK: - Widget configuration`, compile with `swiftc -target x86_64-apple-macos14.0` + `Shared/*.swift` (including `HatiConfig.local.swift`), render at 155×155, 329×155, 329×345 pt.
+  - App screens: compile a macOS copy of the view file with `ScrollView`/`NavigationStack` replaced by `Group` and iOS-only modifiers stripped (`navigationBarTitleDisplayMode`, `keyboardType`), inject sample arrays into `AppModel`, wrap with `.environmentObject(model)`. `Link`/`ShareLink` draw a yellow placeholder under ImageRenderer on macOS — ignore in previews.
+- Behavior tests: compile a small `@main` Swift harness against `Hati/AppModel.swift` + `Shared/*.swift` for macOS (`swiftc -parse-as-library -target x86_64-apple-macos14.0`), stub `HatiNotifications` + `HatiSection`, create a temporary confirmed user with the service-role admin API, run, then delete the user. Never print keys.
 - After a Release build, confirm App Intents registered: `strings …/Hati.app/Metadata.appintents/extract.actionsdata | grep Hati`.
 
 ## Offline-first conventions (AppModel)
 
-- Every mutation: validate → update published arrays optimistically → `enqueue(kind:data:)` a `PendingOp` → `await commitChange()` (rebuild snapshot, save `HatiLocalCache`, call `refresh()`).
-- `refresh()`: reload pending ops from disk (picks up Shortcut-intent writes) → `syncPendingOps` (replay oldest-first; network error stops & keeps the rest; 4xx except 401/429 drops the op with a warning; `reminder.repeat` failures are silent) → `loadAll` → `postDueIncomeIfNeeded` → `rolloverMonthlyReminders` → `apply(data)` → save cache. Connectivity errors go to `showOfflineState()`.
-- Pending op kinds: `tx.create/update/delete`, `account.create/update`, `transfer.create/delete`, `card.create/update/delete`, `plan.create/update`, `reminder.save`, `reminder.repeat`; handled in `replay(_:session:)`. New API write methods take an explicit `id` so optimistic local rows and replayed ops match.
+- Every mutation: validate → update published arrays optimistically → `enqueue(kind:data:)` a `PendingOp` → `await commitChange()` (rebuild snapshot, save `HatiLocalCache` + split cache, call `refresh()`).
+- `refresh()`: reload pending ops from disk (picks up Shortcut-intent writes) → `syncPendingOps` (replay oldest-first; network error stops & keeps the rest; 4xx except 401/429 drops the op with a warning, except `reminder.repeat` which fails silently and `split.*` on 404 which stays queued) → `loadAll` → `postDueIncomeIfNeeded` → `rolloverMonthlyReminders` → `apply(data)` → `loadSplit` (tolerant) → save caches. Connectivity errors go to `showOfflineState()` (re-applies disk cache).
+- The app calls `refresh()` on `scenePhase == .active`, so changes made by intents/widget are visible when returning.
+- Pending op kinds: `tx.create/update/delete`, `account.create/update`, `transfer.create/delete`, `card.create/update/delete`, `plan.create/update`, `reminder.save`, `reminder.repeat`, `split.breakdown.create/update`, `split.participant.create/update`, `split.expense.create/update`; all handled in `replay(_:session:)`. New API write methods take an explicit `id` so optimistic local rows and replayed ops match.
 - Never add a mutation that calls `HatiAPI` directly — it breaks offline support. Use the queue.
 - Reminders: repeat flag lives in `HatiStore.reminderRepeats` (plus `repeat_monthly` column when present; `hasServerRepeatColumn`). Monthly "Mark paid" → paid + due date +1 month (Undo restores via `previousDue`); `rolloverMonthlyReminders` resets paid monthly reminders to unpaid once their due month arrives, advancing due/send_at/statement. Every RPC carries `version` / `previousVersion` generated locally with `HatiUUID.random()`; keep the chain consistent when enqueueing multiple saves.
-- `HatiBuilder.snapshot(from:)` produces the snapshot cached for widgets; when adding a field to `HatiSnapshot` make it optional with a default so old cached snapshots still decode.
+- `HatiBuilder.snapshot(from:)` produces the snapshot cached for widgets (`duePlanCount`, `reminders` list added as optionals); when adding a field to `HatiSnapshot` make it optional with a default so old cached snapshots still decode.
+- Cache files in the App Group container: `hati-local-cache.json` (`HatiLocalCache`), `hati-pending-ops.json` (`[PendingOp]`), `hati-split-cache.json` (`HatiSplitCache`). `HatiStore.clearOfflineData()` removes all three; sign-out calls it. Add new caches as separate files rather than changing existing Codable structs, so old installs decode cleanly.
 
 ## Widgets, deep links, intents
 
-- Deep links: `hati://tab/<overview|plan|accounts|transactions|cards|reminders>` (scheme registered in `project.yml` `CFBundleURLTypes`). `AppModel.open(_:)` sets `requestedTab`; `MainShell` consumes it.
-- Widgets use `HatiProvider` (reads snapshot; refreshes from Supabase every ~30 min, skipped while pending ops exist). Never add network writes in widget code.
+- Deep links: `hati://tab/<overview|plan|accounts|transactions|cards|reminders|split>` (scheme registered in `project.yml` `CFBundleURLTypes`). `AppModel.open(_:)` sets `requestedTab`; `MainShell` consumes it.
+- Widgets use `HatiProvider` (reads snapshot; refreshes from Supabase every ~30 min, skipped while pending ops exist). Never add network writes in widget code. `Link` in tiles is guarded with `#if canImport(UIKit)` so the macOS preview renderer still draws the tile.
 - App Intents live in the app target (`Hati/HatiIntents.swift`): `HatiRefreshIntent`, `HatiMarkReminderPaidIntent`, `HatiAddExpenseIntent` (Category pop-up via `HatiCategoryEntity`, "Paid with" account/card pop-up via `HatiPaymentSourceEntity`), `HatiOpenTabIntent`, plus `HatiAppShortcuts`. Intent `perform()` calls `HatiIntentRunner` (`@MainActor`) which creates a fresh `AppModel()` — relies on disk cache/pending queue, never on the UI instance.
 - Entity queries read `HatiStore.localCache()` first, then the snapshot.
 
 ## UI conventions
 
-- Rows use `HatiSwipeRow` with `HatiSwipeAction` for Edit/Delete (66×52 pt buttons, gap before the slid row) + `HatiActionChip` for inline primary actions (Mark paid, Skip, Resume). Do not duplicate Edit: edit is swipe + tap-to-open only.
+- Rows use `HatiSwipeRow` with `HatiSwipeAction` for Edit/Delete (66×52 pt buttons, 10 pt gap before the slid row) + `HatiActionChip` for inline primary actions (Mark paid, Skip, Resume, Add expense, Settlement). Do not duplicate Edit: edit is swipe + tap-to-open only.
 - Confirmations: one centered alert per screen via `ConfirmRequest` + `.hatiConfirm`; never stack `confirmationDialog`s. `afterMenuDismiss` delays actions that follow a menu.
 - Colors/typography only via `HatiFormat` tokens; money via `HatiFormat.money`.
-
-## Security
-
-- No API keys, tokens, or Supabase URLs-with-secrets in the repo or its history. `Shared/HatiConfig.local.swift` is git-ignored and must never be staged. The publishable key is client-side; the service-role key is never used in app code.
-- The repo is public: check `git status` and `git diff` for secrets before every push.
 
 ## Split tab (expense breakdowns)
 
 - Tables: `expense_breakdowns`, `breakdown_participants`, `breakdown_expenses` (RLS owner-only), created by `sql/20261215100000_expense_breakdowns.sql`. All amounts are integer centavos; `breakdown_expenses.participant_ids` is a uuid array (payer may be outside the split).
-- Models + pure math live in `Shared/HatiSplit.swift` (`BreakdownRow`, `ParticipantRow`, `BreakdownExpenseRow`, `HatiSplitCache`, `SplitMath.shares/total/totals/settlements`). Never put calculation logic in views; keep centavo remainder distribution deterministic.
-- App state: `breakdowns`, `splitParticipants`, `breakdownExpenses` in `AppModel`; cached separately via `HatiStore.splitCache()/saveSplitCache()` (`hati-split-cache.json`, NOT inside `HatiLocalCache` so old caches still decode). `loadSplit` is tolerant (`try?`) during refresh.
-- Offline ops: `split.breakdown.create/update`, `split.participant.create/update`, `split.expense.create/update`; deletes are soft (`deleted_at` / update op). While the tables don't exist (404) split ops stay queued instead of being dropped. Participants in use by live expenses cannot be removed; archived breakdowns reject new expenses.
-- UI in `Hati/Views/SplitView.swift`: `SplitSection` (tab), `BreakdownDetailView`, `BreakdownExpenseEditor`, `BreakdownPersonSheet`, `BreakdownSettlementView`, `BreakdownNameSheet`. Reuses `HatiPanel`, `HatiSwipeRow`, `HatiActionChip`, `ConfirmRequest`.
-- The local render harness for split screens replaces `ScrollView`/`NavigationStack` with `Group` in a scratch copy and strips iOS-only modifiers (`navigationBarTitleDisplayMode`, `keyboardType`) before compiling for macOS; `ShareLink`/`Link` render as a yellow placeholder under ImageRenderer.
+- Models + pure math live in `Shared/HatiSplit.swift` (`BreakdownRow`, `ParticipantRow`, `BreakdownExpenseRow`, `HatiSplitCache`, `SplitMath.shares/total/totals/settlements`). Never put calculation logic in views; centavo remainder goes to the first ids in sorted order so shares always sum to the amount.
+- App state: `breakdowns`, `splitParticipants`, `breakdownExpenses` in `AppModel`; cached via `HatiStore.splitCache()/saveSplitCache()`. Split mutations: `addBreakdown`, `renameBreakdown`, `setBreakdownArchived`, `deleteBreakdown`, `addSplitParticipant`, `renameSplitParticipant`, `removeSplitParticipant`, `addBreakdownExpense`, `updateBreakdownExpense`, `deleteBreakdownExpense`; derived: `splitParticipants(for:)`, `splitExpenses(for:)`, `splitTotal(for:)`, `splitTotals(for:)`, `splitSettlements(for:)`.
+- Deletes are soft (`deleted_at`); deleted breakdowns drop their people/expenses locally and orphans are filtered in `applySplit`. Participants in use by live expenses cannot be removed; archived breakdowns reject new expenses (reopen first). Adding expenses never resets the breakdown.
+- UI in `Hati/Views/SplitView.swift`: `SplitSection` (tab), `BreakdownNameSheet`, `BreakdownDetailView`, `BreakdownExpenseEditor`, `BreakdownPersonSheet`, `BreakdownSettlementView`. Reuses `HatiPanel`, `HatiSwipeRow`, `HatiActionChip`, `ConfirmRequest`.
+
+## Security
+
+- No API keys, tokens, or secrets in the repo or its history. `Shared/HatiConfig.local.swift` is git-ignored and must never be staged. The publishable key is client-side; the service-role key is only used in local test scripts, never in app code or docs.
+- The repo is public: check `git status` and `git diff` before every push; never include device UDIDs, local scratch paths or personal data in tracked files.
