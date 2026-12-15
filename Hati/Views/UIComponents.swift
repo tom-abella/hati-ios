@@ -254,27 +254,27 @@ struct HatiSwipeRow<Content: View>: View {
     }
 
     private var revealWidth: CGFloat {
-        CGFloat(actions.count) * 78 + CGFloat(max(0, actions.count - 1)) * 6
+        CGFloat(actions.count) * 66 + CGFloat(max(0, actions.count - 1)) * 5
     }
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
                     Button {
                         close()
                         action.handler()
                     } label: {
-                        VStack(spacing: 3) {
+                        VStack(spacing: 2) {
                             Image(systemName: action.icon)
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.system(size: 13, weight: .semibold))
                             Text(action.title)
-                                .font(.system(size: 10.5, weight: .semibold))
+                                .font(.system(size: 10, weight: .semibold))
                         }
-                        .frame(width: 78, height: 64)
+                        .frame(width: 66, height: 52)
                         .foregroundStyle(.white)
                         .background(action.color)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }
