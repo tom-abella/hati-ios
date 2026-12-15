@@ -174,3 +174,56 @@ func pesoInput(_ centavos: Int) -> String {
 extension Array where Element == TxRow {
     func excludingDeleted() -> [TxRow] { filter { $0.deleted_at == nil } }
 }
+
+// MARK: - Confirmation alerts
+
+/// A single centered confirmation alert per screen. Using one alert driven by an optional
+/// request avoids SwiftUI dropping stacked `confirmationDialog`/`alert` modifiers.
+struct ConfirmRequest: Identifiable {
+    let id = UUID()
+    let title: String
+    let message: String
+    let actionTitle: String
+    let action: () -> Void
+}
+
+extension View {
+    func hatiConfirm(_ item: Binding<ConfirmRequest?>) -> some View {
+        let isPresented = Binding<Bool>(
+            get: { item.wrappedValue != nil },
+            set: { newValue in if !newValue { item.wrappedValue = nil } }
+        )
+        return self.alert(
+            item.wrappedValue?.title ?? "",
+            isPresented: isPresented,
+            presenting: item.wrappedValue
+        ) { request in
+            Button(request.actionTitle, role: .destructive) { request.action() }
+            Button("Cancel", role: .cancel) {}
+        } message: { request in
+            if !request.message.isEmpty { Text(request.message) }
+        }
+    }
+}
+
+/// Presents a confirmation after the currently open menu has had time to dismiss, so the
+/// menu never sits on top of the alert.
+@MainActor
+func afterMenuDismiss(_ work: @escaping @MainActor () -> Void) {
+    Task {
+        try? await Task.sleep(nanoseconds: 180_000_000)
+        work()
+    }
+}
+
+/// The consistent row action button: an ellipsis in a tinted rounded square, top-right of a row.
+struct HatiMenuLabel: View {
+    var body: some View {
+        Image(systemName: "ellipsis")
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(HatiFormat.green)
+            .frame(width: 34, height: 30)
+            .background(Color(red: 0xf2 / 255.0, green: 0xf5 / 255.0, blue: 0xf0 / 255.0))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+}

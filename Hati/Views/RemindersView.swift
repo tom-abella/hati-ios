@@ -5,7 +5,7 @@ struct RemindersSection: View {
     @State private var showAdd = false
     @State private var editReminder: ReminderRow?
     @State private var statementReminder: ReminderRow?
-    @State private var pendingDelete: ReminderRow?
+    @State private var confirm: ConfirmRequest?
     @State private var busyId: String?
 
     private var sorted: [ReminderRow] {
@@ -102,17 +102,7 @@ struct RemindersSection: View {
         .sheet(item: $statementReminder) { reminder in
             StatementReviewView(reminder: reminder).environmentObject(model)
         }
-        .confirmationDialog(
-            pendingDelete.map { "Delete \($0.title)?\($0.paid && !($0.card_id ?? "").isEmpty ? " Its payment will no longer replenish the card balance." : "")" } ?? "",
-            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Delete", role: .destructive) {
-                if let reminder = pendingDelete { Task { await model.deleteReminder(reminder) } }
-                pendingDelete = nil
-            }
-            Button("Cancel", role: .cancel) { pendingDelete = nil }
-        }
+        .hatiConfirm($confirm)
     }
 
     private func reminderRow(_ reminder: ReminderRow) -> some View {
@@ -157,15 +147,21 @@ struct RemindersSection: View {
                     Menu {
                         Button(reminder.paid ? "Undo payment" : "Mark paid") { markPaid(reminder) }
                         Button("Edit") { editReminder = reminder }
-                        Button("Delete", role: .destructive) { pendingDelete = reminder }
+                        Button("Delete", role: .destructive) {
+                            let willReplenish = reminder.paid && !(reminder.card_id ?? "").isEmpty
+                            afterMenuDismiss {
+                                confirm = ConfirmRequest(
+                                    title: "Delete \(reminder.title)?",
+                                    message: willReplenish ? "Its payment will no longer replenish the card balance." : "",
+                                    actionTitle: "Delete",
+                                    action: { Task { await model.deleteReminder(reminder) } }
+                                )
+                            }
+                        }
                     } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(HatiFormat.green)
-                            .frame(width: 34, height: 30)
-                            .background(Color(red: 0xf2 / 255.0, green: 0xf5 / 255.0, blue: 0xf0 / 255.0))
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                        HatiMenuLabel()
                     }
+                    .accessibilityLabel("Actions for \(reminder.title)")
                 }
             }
         }

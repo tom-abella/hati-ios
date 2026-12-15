@@ -13,7 +13,7 @@ struct PlanSection: View {
     @State private var showAdd = false
     @State private var editPlan: PlanRow?
     @State private var payingPlan: PlanRow?
-    @State private var pendingDelete: PlanRow?
+    @State private var confirm: ConfirmRequest?
 
     private var bills: [PlanRow] { model.activePlans.filter { $0.kind == "bill" }.sorted { $0.next_date < $1.next_date } }
     private var salaries: [PlanRow] { model.activePlans.filter { $0.kind == "income" }.sorted { $0.next_date < $1.next_date } }
@@ -111,17 +111,7 @@ struct PlanSection: View {
         .sheet(item: $payingPlan) { plan in
             PayBillView(plan: plan).environmentObject(model)
         }
-        .confirmationDialog(
-            pendingDelete.map { "Delete \($0.name)? Existing transactions will be kept." } ?? "",
-            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Delete", role: .destructive) {
-                if let plan = pendingDelete { Task { await model.deletePlan(plan) } }
-                pendingDelete = nil
-            }
-            Button("Cancel", role: .cancel) { pendingDelete = nil }
-        }
+        .hatiConfirm($confirm)
     }
 
     private func planList(eyebrow: String, title: String, items: [PlanRow], empty: String) -> some View {
@@ -158,7 +148,7 @@ struct PlanSection: View {
             if let time = plan.send_time, !time.isEmpty { return "Alert \(time)" }
             return "No alert"
         }()
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
@@ -175,13 +165,33 @@ struct PlanSection: View {
                         .foregroundStyle(HatiFormat.muted)
                 }
                 Spacer(minLength: 6)
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(HatiFormat.money(plan.amount))
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(HatiFormat.deepInk)
-                    Text(plan.kind == "income" ? "Income" : "Bill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(HatiFormat.muted)
+                VStack(alignment: .trailing, spacing: 6) {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(HatiFormat.money(plan.amount))
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(HatiFormat.deepInk)
+                        Text(plan.kind == "income" ? "Income" : "Bill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(HatiFormat.muted)
+                    }
+                    Menu {
+                        Button("Skip occurrence") { Task { await model.skipPlan(plan) } }
+                        Button(plan.paused ? "Resume" : "Pause") { Task { await model.togglePlanPause(plan) } }
+                        Button("Edit") { editPlan = plan }
+                        Button("Delete", role: .destructive) {
+                            afterMenuDismiss {
+                                confirm = ConfirmRequest(
+                                    title: "Delete \(plan.name)?",
+                                    message: "Existing transactions will be kept.",
+                                    actionTitle: "Delete",
+                                    action: { Task { await model.deletePlan(plan) } }
+                                )
+                            }
+                        }
+                    } label: {
+                        HatiMenuLabel()
+                    }
+                    .accessibilityLabel("Actions for \(plan.name)")
                 }
             }
             if overdue {
@@ -189,29 +199,14 @@ struct PlanSection: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(Color(red: 0x8a / 255.0, green: 0x6a / 255.0, blue: 0x33 / 255.0))
             }
-            HStack(spacing: 8) {
-                if plan.kind == "bill" {
-                    Button(plan.paused ? "Resume" : "Mark paid") {
-                        if plan.paused { Task { await model.togglePlanPause(plan) } } else { payingPlan = plan }
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(HatiFormat.green)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .disabled(plan.paused)
+            if plan.kind == "bill" {
+                Button(plan.paused ? "Resume" : "Mark paid") {
+                    if plan.paused { Task { await model.togglePlanPause(plan) } } else { payingPlan = plan }
                 }
-                Menu {
-                    Button("Skip occurrence") { Task { await model.skipPlan(plan) } }
-                    Button(plan.paused ? "Resume" : "Pause") { Task { await model.togglePlanPause(plan) } }
-                    Button("Edit") { editPlan = plan }
-                    Button("Delete", role: .destructive) { pendingDelete = plan }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(HatiFormat.green)
-                        .frame(width: 32, height: 30)
-                        .background(Color(red: 0xf2 / 255.0, green: 0xf5 / 255.0, blue: 0xf0 / 255.0))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                }
+                .buttonStyle(.bordered)
+                .tint(HatiFormat.green)
+                .font(.system(size: 12.5, weight: .semibold))
+                .disabled(plan.paused)
             }
         }
         .padding(.vertical, 10)

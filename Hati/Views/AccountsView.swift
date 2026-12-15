@@ -5,8 +5,7 @@ struct AccountsSection: View {
     @State private var showAdd = false
     @State private var editAccount: AccountRow?
     @State private var movement: AccountMovement?
-    @State private var pendingRemove: AccountRow?
-    @State private var pendingTransferDelete: TransferRow?
+    @State private var confirm: ConfirmRequest?
 
     private var total: Int { model.activeAccounts.reduce(0) { $0 + model.accountBalance($1) } }
 
@@ -111,28 +110,7 @@ struct AccountsSection: View {
         .sheet(item: $movement) { item in
             MovementView(account: item.account, mode: item.mode).environmentObject(model)
         }
-        .confirmationDialog(
-            pendingRemove.map { "Remove \($0.name)? Its transactions and transfers will be kept, but the account will no longer appear in your balances." } ?? "",
-            isPresented: Binding(get: { pendingRemove != nil }, set: { if !$0 { pendingRemove = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Remove", role: .destructive) {
-                if let account = pendingRemove { Task { await model.removeAccount(account) } }
-                pendingRemove = nil
-            }
-            Button("Cancel", role: .cancel) { pendingRemove = nil }
-        }
-        .confirmationDialog(
-            "Delete this transfer? Balances will be restored.",
-            isPresented: Binding(get: { pendingTransferDelete != nil }, set: { if !$0 { pendingTransferDelete = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Delete transfer", role: .destructive) {
-                if let transfer = pendingTransferDelete { Task { await model.deleteTransfer(transfer) } }
-                pendingTransferDelete = nil
-            }
-            Button("Cancel", role: .cancel) { pendingTransferDelete = nil }
-        }
+        .hatiConfirm($confirm)
     }
 
     private func accountRow(_ account: AccountRow) -> some View {
@@ -140,7 +118,7 @@ struct AccountsSection: View {
         let target = account.target_amount ?? 0
         let progress = target > 0 ? max(0, min(1, Double(balance) / Double(target))) : 0
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(account.name)
@@ -153,7 +131,7 @@ struct AccountsSection: View {
                         .foregroundStyle(HatiFormat.muted)
                 }
                 Spacer(minLength: 6)
-                VStack(alignment: .trailing, spacing: 3) {
+                VStack(alignment: .trailing, spacing: 6) {
                     Text(HatiFormat.money(balance))
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(balance < 0 ? Color(red: 0xa3 / 255.0, green: 0x4f / 255.0, blue: 0x4f / 255.0) : HatiFormat.deepInk)
@@ -163,19 +141,20 @@ struct AccountsSection: View {
                         Button("Transfer") { movement = AccountMovement(account: account, mode: .transfer) }
                             .disabled(model.activeAccounts.count < 2)
                         Button("Edit") { editAccount = account }
-                        Button("Remove", role: .destructive) { pendingRemove = account }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text("Actions")
-                            Image(systemName: "ellipsis")
+                        Button("Remove", role: .destructive) {
+                            afterMenuDismiss {
+                                confirm = ConfirmRequest(
+                                    title: "Remove \(account.name)?",
+                                    message: "Its transactions and transfers will be kept, but the account will no longer appear in your balances.",
+                                    actionTitle: "Remove",
+                                    action: { Task { await model.removeAccount(account) } }
+                                )
+                            }
                         }
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(HatiFormat.green)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color(red: 0xf2 / 255.0, green: 0xf5 / 255.0, blue: 0xf0 / 255.0))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    } label: {
+                        HatiMenuLabel()
                     }
+                    .accessibilityLabel("Actions for \(account.name)")
                 }
             }
             if target > 0 {
@@ -209,7 +188,14 @@ struct AccountsSection: View {
                 Text(HatiFormat.money(transfer.amount))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(HatiFormat.deepInk)
-                Button("Delete") { pendingTransferDelete = transfer }
+                Button("Delete") {
+                    confirm = ConfirmRequest(
+                        title: "Delete this transfer?",
+                        message: "Balances will be restored.",
+                        actionTitle: "Delete transfer",
+                        action: { Task { await model.deleteTransfer(transfer) } }
+                    )
+                }
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color(red: 0x9c / 255.0, green: 0x77 / 255.0, blue: 0x70 / 255.0))
                     .buttonStyle(.plain)

@@ -4,7 +4,7 @@ struct CardsSection: View {
     @EnvironmentObject var model: AppModel
     @State private var showAdd = false
     @State private var editCard: CardRow?
-    @State private var pendingRemove: CardRow?
+    @State private var confirm: ConfirmRequest?
 
     var body: some View {
         ScrollView {
@@ -81,17 +81,7 @@ struct CardsSection: View {
         .sheet(item: $editCard) { card in
             CardEditorView(card: card).environmentObject(model)
         }
-        .confirmationDialog(
-            pendingRemove.map { "Remove \($0.name)? Existing transactions and reminders will be kept." } ?? "",
-            isPresented: Binding(get: { pendingRemove != nil }, set: { if !$0 { pendingRemove = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Remove card", role: .destructive) {
-                if let card = pendingRemove { Task { await model.removeCard(card) } }
-                pendingRemove = nil
-            }
-            Button("Cancel", role: .cancel) { pendingRemove = nil }
-        }
+        .hatiConfirm($confirm)
     }
 
     private func cardRow(_ card: CardRow) -> some View {
@@ -106,7 +96,7 @@ struct CardsSection: View {
                     .foregroundStyle(HatiFormat.muted)
             }
             Spacer(minLength: 6)
-            VStack(alignment: .trailing, spacing: 4) {
+            VStack(alignment: .trailing, spacing: 6) {
                 Text(HatiFormat.money(available))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(available < 0 ? Color(red: 0xa3 / 255.0, green: 0x4f / 255.0, blue: 0x4f / 255.0) : HatiFormat.green)
@@ -115,19 +105,20 @@ struct CardsSection: View {
                     .foregroundStyle(HatiFormat.muted)
                 Menu {
                     Button("Edit") { editCard = card }
-                    Button("Remove", role: .destructive) { pendingRemove = card }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("Actions")
-                        Image(systemName: "ellipsis")
+                    Button("Remove", role: .destructive) {
+                        afterMenuDismiss {
+                            confirm = ConfirmRequest(
+                                title: "Remove \(card.name)?",
+                                message: "Existing transactions and reminders will be kept.",
+                                actionTitle: "Remove card",
+                                action: { Task { await model.removeCard(card) } }
+                            )
+                        }
                     }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(HatiFormat.green)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Color(red: 0xf2 / 255.0, green: 0xf5 / 255.0, blue: 0xf0 / 255.0))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                } label: {
+                    HatiMenuLabel()
                 }
+                .accessibilityLabel("Actions for \(card.name)")
             }
         }
         .padding(.vertical, 12)
