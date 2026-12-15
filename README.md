@@ -50,14 +50,21 @@ account (email + password). No backend changes are needed.
   repeat flag is stored on-device (App Group); if you apply
   `sql/20261215000000_reminder_repeat_monthly.sql` in Supabase (adds `repeat_monthly`),
   the app detects the column automatically and stores the flag in Supabase too.
-- Widget (small / medium / large): small shows net this month + due badge; medium shows a
-  2×3 grid of all six tabs (Overview, Plan, Accounts, Transactions, Cards, Reminders) with the
-  key figure of each; large shows the same six tabs as detail cards (income/spent, next bill,
-  account balances, latest transactions, card credit, upcoming reminders). Tapping a tile
-  opens Hati on that tab via `hati://tab/<overview|plan|accounts|transactions|cards|reminders>`.
+- Widgets (all in small / medium / large):
+  - **Hati Budget** — all six tabs: medium is a 2×3 grid of tiles (Overview, Plan, Accounts,
+    Transactions, Cards, Reminders) with the key figure of each; large is the same six tabs as
+    detail cards. Tapping a tile opens Hati on that tab.
+  - **Hati Overview** — net this month, income, spent, savings rate, accounts with balances
+    and top spending categories.
+  - **Hati Dues** — upcoming payment reminders with due status (Overdue / Due today / date),
+    amounts and a due count badge.
+  - **Hati Transactions** — latest transactions (category, note/account or card, amount, date)
+    plus this month's spent / income totals.
+  Tiles open Hati via `hati://tab/<overview|plan|accounts|transactions|cards|reminders>`.
 - Shortcuts / Siri (App Intents in `Hati/HatiIntents.swift`): "Mark Hati Reminder Paid"
   (picks a reminder, monthly ones move to next month), "Add Hati Expense" (amount, category,
-  optional account + note), "Refresh Hati" (syncs pending offline changes then reloads),
+  optional note, and **Paid with** — pick any account or credit card), "Refresh Hati" (syncs
+  pending offline changes then reloads),
   "Open Hati Tab" (opens the app on a tab). They appear in the Shortcuts app under Hati and
   as Siri phrases ("Mark a reminder paid in Hati", "Add an expense in Hati", "Refresh Hati").
   Automate them in Shortcuts → Automation (e.g. every payday 9:00 → Add Hati Expense, or

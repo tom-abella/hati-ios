@@ -105,6 +105,60 @@ struct HatiAccountQuery: EntityQuery {
     }
 }
 
+/// A place an expense is paid from: any account or any credit card.
+struct HatiPaymentSourceEntity: AppEntity, Identifiable {
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Account or Card"
+    static var defaultQuery = HatiPaymentSourceQuery()
+
+    let id: String
+    let name: String
+    let isCard: Bool
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)", subtitle: isCard ? "Credit card" : "Account")
+    }
+
+    init(id: String, name: String, isCard: Bool) {
+        self.id = id
+        self.name = name
+        self.isCard = isCard
+    }
+}
+
+struct HatiPaymentSourceQuery: EntityQuery {
+    func entities(for identifiers: [String]) async throws -> [HatiPaymentSourceEntity] {
+        allSources().filter { identifiers.contains($0.id) }
+    }
+
+    func suggestedEntities() async throws -> [HatiPaymentSourceEntity] {
+        allSources()
+    }
+
+    func defaultResult() async -> HatiPaymentSourceEntity? {
+        allSources().first
+    }
+
+    private func allSources() -> [HatiPaymentSourceEntity] {
+        if let cache = HatiStore.localCache() {
+            let accounts = cache.accounts
+                .filter { $0.deleted_at == nil }
+                .sorted { $0.name < $1.name }
+                .map { HatiPaymentSourceEntity(id: $0.id, name: $0.name, isCard: false) }
+            let cards = cache.cards
+                .filter { $0.deleted_at == nil }
+                .sorted { $0.name < $1.name }
+                .map { HatiPaymentSourceEntity(id: $0.id, name: $0.name, isCard: true) }
+            return accounts + cards
+        }
+        if let snapshot = HatiStore.snapshot() {
+            let accounts = snapshot.accounts.map { HatiPaymentSourceEntity(id: $0.id, name: $0.name, isCard: false) }
+            let cards = snapshot.cards.map { HatiPaymentSourceEntity(id: $0.id, name: $0.name, isCard: true) }
+            return accounts + cards
+        }
+        return []
+    }
+}
+
 enum HatiTabOption: String, AppEnum {
     case overview, plan, accounts, transactions, cards, reminders
 
@@ -154,14 +208,34 @@ enum HatiIntentRunner {
         }
     }
 
-    static func addExpense(amount: Double, category: String, accountId: String?, note: String) async -> String {
+    static func addExpense(amount: Double, category: String, sourceId: String?, sourceIsCard: Bool, note: String) async -> String {
         let model = AppModel()
         if !model.didLoad { await model.refresh() }
         let centavos = Int((amount * 100).rounded())
         guard centavos > 0 else { return "Enter an amount greater than zero." }
         let cleanCategory = category.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalCategory = cleanCategory.isEmpty ? "Other" : cleanCategory
-        let account = accountId.flatMap { id in model.activeAccounts.first { $0.id == id } } ?? model.activeAccounts.first
+
+        var account: AccountRow?
+        var card: CardRow?
+        var paidWith = ""
+        if sourceIsCard {
+            guard let picked = sourceId, let found = model.activeCards.first(where: { $0.id == picked }) else {
+                return "That credit card is not available in Hati anymore. Pick another one."
+            }
+            card = found
+            paidWith = " to \(found.name)"
+        } else if let picked = sourceId {
+            guard let found = model.activeAccounts.first(where: { $0.id == picked }) else {
+                return "That account is not available in Hati anymore. Pick another one."
+            }
+            account = found
+            paidWith = " from \(found.name)"
+        } else {
+            account = model.activeAccounts.first
+            if let account { paidWith = " from \(account.name)" }
+        }
+
         do {
             try await model.addTransaction(
                 type: "expense",
@@ -169,12 +243,11 @@ enum HatiIntentRunner {
                 category: finalCategory,
                 date: HatiDate.today(),
                 account: account,
-                card: nil,
+                card: card,
                 note: note
             )
             WidgetCenter.shared.reloadAllTimelines()
-            let from = account.map { " from \($0.name)" } ?? ""
-            return "Added \(HatiFormat.money(centavos)) for \(finalCategory)\(from)."
+            return "Added \(HatiFormat.money(centavos)) for \(finalCategory)\(paidWith)."
         } catch {
             return "Couldn't add the expense: \(error.localizedDescription)"
         }
@@ -220,7 +293,7 @@ struct HatiMarkReminderPaidIntent: AppIntent {
 
 struct HatiAddExpenseIntent: AppIntent {
     static var title: LocalizedStringResource = "Add Hati Expense"
-    static var description = IntentDescription("Logs a spending transaction in Hati.")
+    static var description = IntentDescription("Logs a spending transaction in Hati, paid from an account or a credit card.")
     static var openAppWhenRun: Bool = false
 
     @Parameter(title: "Amount (PHP)", description: "Amount in pesos, e.g. 250 or 89.50")
@@ -229,21 +302,27 @@ struct HatiAddExpenseIntent: AppIntent {
     @Parameter(title: "Category")
     var category: String
 
-    @Parameter(title: "Account")
-    var account: HatiAccountEntity?
+    @Parameter(title: "Paid with", description: "Choose an account or a credit card")
+    var source: HatiPaymentSourceEntity?
 
     @Parameter(title: "Note", default: "")
     var note: String
 
     static var parameterSummary: some ParameterSummary {
         Summary("Add \(\.$amount) for \(\.$category)") {
-            \.$account
+            \.$source
             \.$note
         }
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let message = await HatiIntentRunner.addExpense(amount: amount, category: category, accountId: account?.id, note: note)
+        let message = await HatiIntentRunner.addExpense(
+            amount: amount,
+            category: category,
+            sourceId: source?.id,
+            sourceIsCard: source?.isCard ?? false,
+            note: note
+        )
         return .result(dialog: "\(message)")
     }
 }

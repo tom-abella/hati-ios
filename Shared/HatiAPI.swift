@@ -604,7 +604,7 @@ enum HatiBuilder {
         let sortedRecent = live.sorted { left, right in
             left.date == right.date ? left.id > right.id : left.date > right.date
         }
-        let recent = sortedRecent.prefix(6).map { tx in
+        let recent = sortedRecent.prefix(8).map { tx in
             TxSnapshot(
                 id: tx.id,
                 type: tx.type,
@@ -630,7 +630,7 @@ enum HatiBuilder {
         let reminderSnaps = reminders
             .filter { !$0.paid }
             .sorted { ($0.due_date ?? "") < ($1.due_date ?? "") }
-            .prefix(6)
+            .prefix(8)
             .map { reminder -> ReminderSnapshot in
                 let monthly = repeats[reminder.id]?.monthly ?? (reminder.repeat_monthly ?? false)
                 return ReminderSnapshot(
@@ -688,15 +688,21 @@ extension HatiSnapshot {
         recent: [
             TxSnapshot(id: "t1", type: "expense", amount: 38500, category: "Dining", date: "2026-12-14", account: "", note: "Lunch", cardId: "c1"),
             TxSnapshot(id: "t2", type: "income", amount: 4200000, category: "Salary", date: "2026-12-15", account: "Maya", note: "Cutoff", cardId: ""),
+            TxSnapshot(id: "t3", type: "expense", amount: 265000, category: "Groceries", date: "2026-12-13", account: "Maya", note: "Weekly market", cardId: ""),
+            TxSnapshot(id: "t4", type: "expense", amount: 15000, category: "Transport", date: "2026-12-12", account: "", note: "Grab", cardId: "c1"),
+            TxSnapshot(id: "t5", type: "expense", amount: 199900, category: "Bills", date: "2026-12-10", account: "Maya", note: "Internet", cardId: ""),
+            TxSnapshot(id: "t6", type: "expense", amount: 89900, category: "Shopping", date: "2026-12-09", account: "", note: "Shoes", cardId: "c1"),
         ],
         txCount: 128,
         dueCount: 2,
         nextBill: NextBillSnapshot(name: "Internet", date: "2026-12-20", amount: 199900),
         duePlanCount: 2,
         reminders: [
-            ReminderSnapshot(id: "r1", title: "Internet bill", dueDate: "2026-12-16", paid: false, amount: 0, monthly: true),
-            ReminderSnapshot(id: "r2", title: "Rewards Visa statement", dueDate: "2026-12-28", paid: false, amount: 350000, monthly: false),
-            ReminderSnapshot(id: "r3", title: "Water bill", dueDate: "2027-01-05", paid: false, amount: 0, monthly: true),
+            ReminderSnapshot(id: "r1", title: "Internet bill", dueDate: HatiDate.today(), paid: false, amount: 199900, monthly: true),
+            ReminderSnapshot(id: "r2", title: "Rewards Visa statement", dueDate: HatiDate.addDays(HatiDate.today(), -2), paid: false, amount: 350000, monthly: false),
+            ReminderSnapshot(id: "r3", title: "Water bill", dueDate: HatiDate.addDays(HatiDate.today(), 6), paid: false, amount: 89900, monthly: true),
+            ReminderSnapshot(id: "r4", title: "Phone plan", dueDate: HatiDate.addDays(HatiDate.today(), 11), paid: false, amount: 129900, monthly: true),
+            ReminderSnapshot(id: "r5", title: "Electric bill", dueDate: HatiDate.addDays(HatiDate.today(), 18), paid: false, amount: 245000, monthly: true),
         ]
     )
 }

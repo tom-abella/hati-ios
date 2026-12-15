@@ -112,11 +112,12 @@ private struct MiniStat: View {
 
 private struct HatiWidgetHeader: View {
     let snapshot: HatiSnapshot
+    var compact: Bool = false
 
     var body: some View {
         HStack(spacing: 5) {
             HatiMark(size: 11, color: HatiFormat.paleGreen)
-            Text("HATI · \(snapshot.monthTitle.uppercased())")
+            Text(compact ? "HATI · \(HatiFormat.shortMonth(snapshot.month))" : "HATI · \(snapshot.monthTitle.uppercased())")
                 .font(.system(size: 8.5, weight: .bold))
                 .tracking(1.0)
                 .foregroundStyle(HatiFormat.paleGreen)
@@ -594,6 +595,668 @@ struct HatiEmptyWidgetView: View {
     }
 }
 
+
+// MARK: - Overview widget
+
+struct HatiOverviewWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: HatiEntry
+
+    var body: some View {
+        Group {
+            if let snapshot = entry.snapshot {
+                switch family {
+                case .systemMedium:
+                    HatiOverviewMediumView(snapshot: snapshot)
+                case .systemLarge:
+                    HatiOverviewLargeView(snapshot: snapshot)
+                default:
+                    HatiSmallView(snapshot: snapshot)
+                }
+            } else {
+                HatiEmptyWidgetView(hasSession: entry.hasSession)
+            }
+        }
+        .containerBackground(for: .widget) {
+            HatiFormat.green
+        }
+        .widgetURL(HatiLink.tab("overview"))
+    }
+}
+
+private struct OverviewSideRow: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 8, weight: .bold))
+                .tracking(0.9)
+                .foregroundStyle(HatiFormat.lightSage)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(value)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+    }
+}
+
+struct HatiOverviewMediumView: View {
+    let snapshot: HatiSnapshot
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
+                HatiWidgetHeader(snapshot: snapshot, compact: true)
+                Spacer(minLength: 6)
+                Text("NET THIS MONTH")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .tracking(1.1)
+                    .foregroundStyle(HatiFormat.lightSage)
+                Text(HatiFormat.signedMoney(snapshot.net))
+                    .font(.system(size: 27, weight: .regular, design: .serif))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.45)
+                Spacer(minLength: 6)
+                HStack(spacing: 14) {
+                    MiniStat(label: "INCOME", value: snapshot.income, dot: HatiFormat.sage)
+                    MiniStat(label: "SPENT", value: snapshot.expenses, dot: HatiFormat.amber)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+
+            VStack(alignment: .leading, spacing: 0) {
+                OverviewSideRow(title: "ACCOUNTS", value: HatiFormat.money(snapshot.accountsTotal, decimals: false))
+                Rectangle().fill(Color.white.opacity(0.14)).frame(height: 1).padding(.vertical, 6)
+                OverviewSideRow(title: "AVAILABLE CREDIT", value: HatiFormat.money(snapshot.availableCreditTotal, decimals: false))
+                Rectangle().fill(Color.white.opacity(0.14)).frame(height: 1).padding(.vertical, 6)
+                OverviewSideRow(title: "SAVINGS RATE", value: "\(snapshot.savingsRate)%")
+            }
+            .padding(10)
+            .frame(width: 108, alignment: .leading)
+            .background(Color.white.opacity(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+}
+
+struct HatiOverviewLargeView: View {
+    let snapshot: HatiSnapshot
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HatiWidgetHeader(snapshot: snapshot)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("NET THIS MONTH")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .tracking(1.1)
+                    .foregroundStyle(HatiFormat.lightSage)
+                Text(HatiFormat.signedMoney(snapshot.net))
+                    .font(.system(size: 30, weight: .regular, design: .serif))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                HStack(spacing: 16) {
+                    MiniStat(label: "INCOME", value: snapshot.income, dot: HatiFormat.sage)
+                    MiniStat(label: "SPENT", value: snapshot.expenses, dot: HatiFormat.amber)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("SAVINGS")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .tracking(1.0)
+                            .foregroundStyle(HatiFormat.lightSage)
+                        Text("\(snapshot.savingsRate)%")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                }
+            }
+            .padding(11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            HStack(spacing: 6) {
+                accountsCard
+                categoriesCard
+            }
+            .frame(maxHeight: .infinity)
+        }
+    }
+
+    private var accountsCard: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("ACCOUNTS · \(HatiFormat.money(snapshot.accountsTotal, decimals: false))")
+                .font(.system(size: 7.5, weight: .bold))
+                .tracking(0.7)
+                .foregroundStyle(HatiFormat.lightSage)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+            if snapshot.accounts.isEmpty {
+                Text("No accounts yet")
+                    .font(.system(size: 10))
+                    .foregroundStyle(HatiFormat.paleGreen)
+            } else {
+                ForEach(snapshot.accounts.prefix(4)) { account in
+                    HStack(spacing: 4) {
+                        Text(account.name)
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Spacer(minLength: 2)
+                        Text(HatiFormat.money(account.balance, decimals: false))
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(HatiFormat.paleGreen)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(9)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color.white.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var categoriesCard: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("TOP SPENDING")
+                .font(.system(size: 7.5, weight: .bold))
+                .tracking(0.8)
+                .foregroundStyle(HatiFormat.lightSage)
+            if snapshot.topCategories.isEmpty {
+                Text("No spending yet")
+                    .font(.system(size: 10))
+                    .foregroundStyle(HatiFormat.paleGreen)
+            } else {
+                ForEach(Array(snapshot.topCategories.prefix(4).enumerated()), id: \.element.id) { _, category in
+                    HStack(spacing: 4) {
+                        Text(category.name)
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Spacer(minLength: 2)
+                        Text(HatiFormat.money(category.amount, decimals: false))
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(HatiFormat.paleGreen)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(9)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color.white.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
+// MARK: - Dues widget
+
+private func dueLabel(_ date: String?) -> String {
+    guard let date else { return "No date" }
+    let today = HatiDate.today()
+    if date < today { return "Overdue" }
+    if date == today { return "Due today" }
+    return HatiFormat.dayLabel(date)
+}
+
+private func dueColor(_ date: String?) -> Color {
+    guard let date else { return HatiFormat.paleGreen }
+    return date <= HatiDate.today() ? HatiFormat.amber : HatiFormat.sage
+}
+
+struct HatiDuesWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: HatiEntry
+
+    var body: some View {
+        Group {
+            if let snapshot = entry.snapshot {
+                switch family {
+                case .systemMedium:
+                    HatiDuesMediumView(snapshot: snapshot)
+                case .systemLarge:
+                    HatiDuesLargeView(snapshot: snapshot)
+                default:
+                    HatiDuesSmallView(snapshot: snapshot)
+                }
+            } else {
+                HatiEmptyWidgetView(hasSession: entry.hasSession)
+            }
+        }
+        .containerBackground(for: .widget) {
+            HatiFormat.green
+        }
+        .widgetURL(HatiLink.tab("reminders"))
+    }
+}
+
+struct HatiDuesSmallView: View {
+    let snapshot: HatiSnapshot
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 5) {
+                HatiMark(size: 12, color: HatiFormat.paleGreen)
+                Text("HATI · DUES")
+                    .font(.system(size: 9, weight: .bold))
+                    .tracking(1.3)
+                    .foregroundStyle(HatiFormat.paleGreen)
+                Spacer(minLength: 4)
+                Text(HatiFormat.shortMonth(snapshot.month))
+                    .font(.system(size: 9, weight: .bold))
+                    .tracking(1.0)
+                    .foregroundStyle(HatiFormat.lightSage)
+            }
+            Spacer(minLength: 6)
+            if let due = snapshot.dueCount, due > 0 {
+                Text("\(due)")
+                    .font(.system(size: 34, weight: .regular, design: .serif))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(due == 1 ? "PAYMENT DUE" : "PAYMENTS DUE")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .tracking(1.0)
+                    .foregroundStyle(HatiFormat.amber)
+            } else if let next = snapshot.reminders?.first {
+                Text(next.dueDate.map { HatiFormat.dayLabel($0) } ?? "—")
+                    .font(.system(size: 26, weight: .regular, design: .serif))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text("NEXT UP")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .tracking(1.0)
+                    .foregroundStyle(HatiFormat.sage)
+            } else {
+                Text("All clear")
+                    .font(.system(size: 22, weight: .regular, design: .serif))
+                    .foregroundStyle(.white)
+                Text("NO REMINDERS")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .tracking(1.0)
+                    .foregroundStyle(HatiFormat.sage)
+            }
+            Spacer(minLength: 6)
+            if let next = snapshot.reminders?.first {
+                Text(next.title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(HatiFormat.paleGreen)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text(dueLabel(next.dueDate) + (next.amount > 0 ? " · \(HatiFormat.money(next.amount, decimals: false))" : ""))
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(HatiFormat.lightSage)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            } else {
+                Text("Open reminders to add one")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(HatiFormat.lightSage)
+                    .lineLimit(2)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+private struct DuesRow: View {
+    let reminder: ReminderSnapshot
+    var showAmount: Bool = true
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle().fill(dueColor(reminder.dueDate)).frame(width: 5, height: 5)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(reminder.title)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(dueLabel(reminder.dueDate) + (reminder.monthly ? " · Monthly" : ""))
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(reminder.dueDate.map { $0 <= HatiDate.today() } == true ? HatiFormat.amber : HatiFormat.lightSage)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            if showAmount, reminder.amount > 0 {
+                Text(HatiFormat.money(reminder.amount, decimals: false))
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(HatiFormat.paleGreen)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct HatiDuesMediumView: View {
+    let snapshot: HatiSnapshot
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                HatiMark(size: 11, color: HatiFormat.paleGreen)
+                Text("HATI · DUES")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .tracking(1.1)
+                    .foregroundStyle(HatiFormat.paleGreen)
+                Spacer(minLength: 4)
+                if let due = snapshot.dueCount, due > 0 {
+                    Text("\(due) DUE")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .tracking(0.7)
+                        .foregroundStyle(HatiFormat.amber)
+                }
+                Text("\(snapshot.reminders?.count ?? 0) upcoming")
+                    .font(.system(size: 8))
+                    .foregroundStyle(HatiFormat.lightSage.opacity(0.85))
+            }
+            let list = Array((snapshot.reminders ?? []).prefix(4))
+            if list.isEmpty {
+                Spacer(minLength: 0)
+                Text("No reminders yet")
+                    .font(.system(size: 14, weight: .regular, design: .serif))
+                    .foregroundStyle(.white)
+                Text("Add payment reminders in Hati and they will show up here.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(HatiFormat.lightSage)
+                Spacer(minLength: 0)
+            } else {
+                VStack(spacing: 9) {
+                    ForEach(list) { reminder in
+                        DuesRow(reminder: reminder)
+                    }
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+            }
+        }
+    }
+}
+
+struct HatiDuesLargeView: View {
+    let snapshot: HatiSnapshot
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                HatiMark(size: 11, color: HatiFormat.paleGreen)
+                Text("HATI · DUES · \(snapshot.monthTitle.uppercased())")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .tracking(1.0)
+                    .foregroundStyle(HatiFormat.paleGreen)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                Spacer(minLength: 4)
+                if let due = snapshot.dueCount, due > 0 {
+                    Text("\(due) DUE")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .tracking(0.7)
+                        .foregroundStyle(HatiFormat.amber)
+                }
+                Text("Updated \(HatiFormat.timeLabel(snapshot.generatedAt))")
+                    .font(.system(size: 8))
+                    .foregroundStyle(HatiFormat.lightSage.opacity(0.85))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            let list = Array((snapshot.reminders ?? []).prefix(7))
+            if list.isEmpty {
+                Spacer(minLength: 0)
+                Text("All clear")
+                    .font(.system(size: 24, weight: .regular, design: .serif))
+                    .foregroundStyle(.white)
+                Text("No reminders set.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(HatiFormat.lightSage)
+                Spacer(minLength: 0)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(list.enumerated()), id: \.element.id) { index, reminder in
+                        if index > 0 {
+                            Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
+                        }
+                        DuesRow(reminder: reminder)
+                            .padding(.vertical, 7)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+            }
+        }
+    }
+}
+
+// MARK: - Transactions widget
+
+struct HatiTransactionsWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: HatiEntry
+
+    var body: some View {
+        Group {
+            if let snapshot = entry.snapshot {
+                switch family {
+                case .systemMedium:
+                    HatiTransactionsMediumView(snapshot: snapshot)
+                case .systemLarge:
+                    HatiTransactionsLargeView(snapshot: snapshot)
+                default:
+                    HatiTransactionsSmallView(snapshot: snapshot)
+                }
+            } else {
+                HatiEmptyWidgetView(hasSession: entry.hasSession)
+            }
+        }
+        .containerBackground(for: .widget) {
+            HatiFormat.green
+        }
+        .widgetURL(HatiLink.tab("transactions"))
+    }
+}
+
+private struct TxRowView: View {
+    let tx: TxSnapshot
+    var showDate: Bool = true
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(tx.type == "income" ? HatiFormat.sage : HatiFormat.amber)
+                .frame(width: 5, height: 5)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(tx.category.isEmpty ? "Uncategorized" : tx.category)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(txDetail(tx))
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(HatiFormat.lightSage)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            Spacer(minLength: 4)
+            VStack(alignment: .trailing, spacing: 1) {
+                Text("\(tx.type == "income" ? "+" : "-")\(HatiFormat.money(tx.amount, decimals: false))")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(tx.type == "income" ? HatiFormat.paleGreen : HatiFormat.amber)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                if showDate {
+                    Text(HatiFormat.dayLabel(tx.date))
+                        .font(.system(size: 8))
+                        .foregroundStyle(HatiFormat.lightSage.opacity(0.85))
+                        .lineLimit(1)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func txDetail(_ tx: TxSnapshot) -> String {
+        if !tx.cardId.isEmpty { return tx.note.isEmpty ? "Credit card" : tx.note }
+        return tx.account.isEmpty ? (tx.note.isEmpty ? "—" : tx.note) : tx.account
+    }
+}
+
+struct HatiTransactionsSmallView: View {
+    let snapshot: HatiSnapshot
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 5) {
+                HatiMark(size: 12, color: HatiFormat.paleGreen)
+                Text("HATI · SPENDING")
+                    .font(.system(size: 9, weight: .bold))
+                    .tracking(1.3)
+                    .foregroundStyle(HatiFormat.paleGreen)
+                Spacer(minLength: 4)
+                Text("\(snapshot.txCount)")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(HatiFormat.lightSage)
+            }
+            Spacer(minLength: 6)
+            if let tx = snapshot.recent.first {
+                Text("LATEST")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .tracking(1.1)
+                    .foregroundStyle(HatiFormat.lightSage)
+                Text(tx.category.isEmpty ? "Uncategorized" : tx.category)
+                    .font(.system(size: 16, weight: .regular, design: .serif))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text("\(tx.type == "income" ? "+" : "-")\(HatiFormat.signedMoney(tx.amount, decimals: false).replacingOccurrences(of: "-", with: ""))")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(tx.type == "income" ? HatiFormat.paleGreen : HatiFormat.amber)
+                    .lineLimit(1)
+                Text(HatiFormat.dayLabel(tx.date))
+                    .font(.system(size: 9))
+                    .foregroundStyle(HatiFormat.lightSage)
+            } else {
+                Text("No transactions")
+                    .font(.system(size: 16, weight: .regular, design: .serif))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 6)
+            HStack(spacing: 12) {
+                MiniStat(label: "SPENT", value: snapshot.expenses, dot: HatiFormat.amber)
+                MiniStat(label: "IN", value: snapshot.income, dot: HatiFormat.sage)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+struct HatiTransactionsMediumView: View {
+    let snapshot: HatiSnapshot
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                HatiMark(size: 11, color: HatiFormat.paleGreen)
+                Text("HATI · TRANSACTIONS")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .tracking(1.1)
+                    .foregroundStyle(HatiFormat.paleGreen)
+                Spacer(minLength: 4)
+                Text("\(snapshot.txCount) records")
+                    .font(.system(size: 8))
+                    .foregroundStyle(HatiFormat.lightSage.opacity(0.85))
+                Text("OUT \(HatiFormat.money(snapshot.expenses, decimals: false))")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(HatiFormat.amber)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            let list = Array(snapshot.recent.prefix(4))
+            if list.isEmpty {
+                Spacer(minLength: 0)
+                Text("No transactions yet")
+                    .font(.system(size: 14, weight: .regular, design: .serif))
+                    .foregroundStyle(.white)
+                Text("Add one in Hati and it will show up here.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(HatiFormat.lightSage)
+                Spacer(minLength: 0)
+            } else {
+                VStack(spacing: 5) {
+                    ForEach(list) { tx in
+                        TxRowView(tx: tx)
+                    }
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+            }
+        }
+    }
+}
+
+struct HatiTransactionsLargeView: View {
+    let snapshot: HatiSnapshot
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HatiWidgetHeader(snapshot: snapshot)
+            HStack(spacing: 14) {
+                MiniStat(label: "SPENT", value: snapshot.expenses, dot: HatiFormat.amber)
+                MiniStat(label: "INCOME", value: snapshot.income, dot: HatiFormat.sage)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 4) {
+                        Circle().fill(HatiFormat.lightSage).frame(width: 5, height: 5)
+                        Text("RECORDS")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .tracking(1.0)
+                            .foregroundStyle(HatiFormat.lightSage)
+                    }
+                    Text("\(snapshot.txCount)")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .background(Color.white.opacity(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+
+            let list = Array(snapshot.recent.prefix(8))
+            if list.isEmpty {
+                Spacer(minLength: 0)
+                Text("No transactions yet")
+                    .font(.system(size: 16, weight: .regular, design: .serif))
+                    .foregroundStyle(.white)
+                Spacer(minLength: 0)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(list.enumerated()), id: \.element.id) { index, tx in
+                        if index > 0 {
+                            Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
+                        }
+                        TxRowView(tx: tx)
+                            .padding(.vertical, 5.5)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+            }
+        }
+    }
+}
+
 // MARK: - Widget configuration
 
 struct HatiSummaryWidget: Widget {
@@ -607,27 +1270,63 @@ struct HatiSummaryWidget: Widget {
     }
 }
 
+struct HatiOverviewWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "HatiOverviewWidget", provider: HatiProvider()) { entry in
+            HatiOverviewWidgetView(entry: entry)
+        }
+        .configurationDisplayName("Hati Overview")
+        .description("Net this month, income and spending, accounts, credit and top categories.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    }
+}
+
+struct HatiDuesWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "HatiDuesWidget", provider: HatiProvider()) { entry in
+            HatiDuesWidgetView(entry: entry)
+        }
+        .configurationDisplayName("Hati Dues")
+        .description("Your upcoming payment reminders and how many are due.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    }
+}
+
+struct HatiTransactionsWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "HatiTransactionsWidget", provider: HatiProvider()) { entry in
+            HatiTransactionsWidgetView(entry: entry)
+        }
+        .configurationDisplayName("Hati Transactions")
+        .description("Your latest transactions and this month's spending totals.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    }
+}
+
 @main
 struct HatiWidgetBundle: WidgetBundle {
     var body: some Widget {
         HatiSummaryWidget()
+        HatiOverviewWidget()
+        HatiDuesWidget()
+        HatiTransactionsWidget()
     }
 }
 
-#Preview(as: .systemSmall) {
-    HatiSummaryWidget()
+#Preview(as: .systemMedium) {
+    HatiOverviewWidget()
 } timeline: {
     HatiEntry(date: .now, snapshot: .preview, hasSession: true)
 }
 
 #Preview(as: .systemMedium) {
-    HatiSummaryWidget()
+    HatiDuesWidget()
 } timeline: {
     HatiEntry(date: .now, snapshot: .preview, hasSession: true)
 }
 
-#Preview(as: .systemLarge) {
-    HatiSummaryWidget()
+#Preview(as: .systemMedium) {
+    HatiTransactionsWidget()
 } timeline: {
     HatiEntry(date: .now, snapshot: .preview, hasSession: true)
 }
