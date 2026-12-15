@@ -73,6 +73,8 @@ struct NextBillSnapshot: Codable, Equatable {
 struct ReminderRepeat: Codable, Equatable {
     var monthly: Bool
     var notifyTime: String?
+    /// Due date before a monthly "mark paid" advanced it, so Undo payment can restore it.
+    var previousDue: String? = nil
 }
 
 // MARK: - Shared storage (App Group)

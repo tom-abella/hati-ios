@@ -318,7 +318,7 @@ struct ReminderEditorView: View {
 
                 Section("Repeat") {
                     Toggle("Repeat every month", isOn: $repeatMonthly)
-                    Text("Marking it paid switches the button to Undo payment. When a new month starts, it refreshes itself: the due date, alert time and statement closing date move to the new month and it becomes unpaid again.")
+                    Text("Marking it paid switches the button to Undo payment and moves the due date to next month (same day). When that month starts, it resets to unpaid for the new month. Undo payment brings back the previous due date.")
                         .font(.system(size: 11.5))
                         .foregroundStyle(HatiFormat.muted)
                 }

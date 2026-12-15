@@ -196,6 +196,15 @@ final class AppModel: ObservableObject {
         HatiStore.saveReminderRepeats(repeats)
     }
 
+    private func setPreviousDue(id: String, previous: String?) {
+        var repeats = reminderRepeats
+        var entry = repeats[id] ?? ReminderRepeat(monthly: true, notifyTime: nil)
+        entry.previousDue = previous
+        repeats[id] = entry
+        reminderRepeats = repeats
+        HatiStore.saveReminderRepeats(repeats)
+    }
+
     var categorySuggestions: [String] {
         var seen: [String: String] = [:]
         for tx in transactions {
@@ -842,11 +851,85 @@ final class AppModel: ObservableObject {
         let newPaid = !reminder.paid
         let cardId = reminder.card_id ?? ""
         let statement = reminder.statement_closing_date
+        let dueDate = reminder.due_date ?? HatiDate.today()
+        let monthly = isMonthlyReminder(reminder)
+
+        if newPaid && monthly {
+            // Mark paid and immediately move the due date to next month (same day, clamped).
+            // The reminder stays paid ("Undo payment") until the new month starts.
+            let paidVersion = HatiUUID.random()
+            let nextDue = HatiDate.addMonths(dueDate, 1)
+            try await apply { session in
+                var active = try await self.api.saveReminder(
+                    session: session,
+                    id: reminder.id,
+                    title: reminder.title,
+                    dueDate: dueDate,
+                    paid: true,
+                    cardId: cardId,
+                    amount: reminder.amount ?? 0,
+                    sendAt: reminder.send_at,
+                    version: paidVersion,
+                    previousVersion: previousVersion,
+                    deleted: false,
+                    statementDate: statement,
+                    primaryIds: primaryIds,
+                    supplementaryIds: []
+                )
+                active = try await self.api.saveReminder(
+                    session: active,
+                    id: reminder.id,
+                    title: reminder.title,
+                    dueDate: nextDue,
+                    paid: true,
+                    cardId: cardId,
+                    amount: reminder.amount ?? 0,
+                    sendAt: reminder.send_at,
+                    version: HatiUUID.random(),
+                    previousVersion: paidVersion,
+                    deleted: false,
+                    statementDate: statement,
+                    primaryIds: [],
+                    supplementaryIds: []
+                )
+                return active
+            }
+            setPreviousDue(id: reminder.id, previous: dueDate)
+            return
+        }
+
+        if !newPaid && monthly, let previousDue = reminderRepeats[reminder.id]?.previousDue {
+            // Undo payment on a monthly reminder restores the original due date.
+            let notifyTime = reminderRepeats[reminder.id]?.notifyTime ?? ""
+            let restoredSendAt: String? = notifyTime.isEmpty
+                ? reminder.send_at
+                : HatiDate.manilaDateTime(date: previousDue, time: notifyTime).map { HatiDate.isoString($0) }
+            try await apply { session in
+                try await self.api.saveReminder(
+                    session: session,
+                    id: reminder.id,
+                    title: reminder.title,
+                    dueDate: previousDue,
+                    paid: false,
+                    cardId: cardId,
+                    amount: reminder.amount ?? 0,
+                    sendAt: restoredSendAt,
+                    version: HatiUUID.random(),
+                    previousVersion: previousVersion,
+                    deleted: false,
+                    statementDate: statement,
+                    primaryIds: [],
+                    supplementaryIds: []
+                )
+            }
+            setPreviousDue(id: reminder.id, previous: nil)
+            return
+        }
+
         if newPaid && statement != nil && !cardId.isEmpty && statement! > HatiDate.today() {
             throw HatiAPIError(message: "The statement closing date cannot be in the future.")
         }
         let ids = newPaid ? primaryIds : []
-        let dueDate = reminder.due_date ?? HatiDate.today()
         let newVersion = HatiUUID.random()
         try await apply { session in
             try await self.api.saveReminder(
@@ -868,22 +951,23 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Paid monthly reminders whose due month is before `month` move to that month's occurrence
-    /// (unpaid), keeping the day of month (clamped), alert time and statement closing date.
+    /// Paid monthly reminders reset to unpaid once their due month arrives (or has passed):
+    /// the due date stays in / moves to that month, the alert time follows it, and a statement
+    /// closing date (one month behind) moves to match.
     private func rolloverMonthlyReminders(session: HatiSession, list: [ReminderRow], month: String) async throws -> (HatiSession, Bool) {
         var active = session
         var advanced = false
         for reminder in list where reminder.paid && isMonthlyReminder(reminder) {
             let dueDate = reminder.due_date ?? HatiDate.today()
             let dueMonth = String(dueDate.prefix(7))
-            guard dueMonth < month else { continue }
+            guard dueMonth <= month else { continue }
             let from = HatiDate.yearMonth(dueMonth)
             let to = HatiDate.yearMonth(month)
-            let diff = max(1, (to.year - from.year) * 12 + (to.month - from.month))
-            let nextDue = HatiDate.addMonths(dueDate, diff)
+            let monthsAdvanced = max(0, (to.year - from.year) * 12 + (to.month - from.month))
+            let nextDue = monthsAdvanced > 0 ? HatiDate.addMonths(dueDate, monthsAdvanced) : dueDate
             let nextStatement: String? = {
                 guard let statement = reminder.statement_closing_date, !statement.isEmpty else { return reminder.statement_closing_date }
-                return HatiDate.addMonths(statement, diff)
+                return HatiDate.addMonths(statement, monthsAdvanced + 1)
             }()
             let notify = reminderRepeats[reminder.id]?.notifyTime
                 ?? HatiDate.parseISO(reminder.send_at).map { HatiDate.manilaTime24($0) }
@@ -907,6 +991,7 @@ final class AppModel: ObservableObject {
                 primaryIds: [],
                 supplementaryIds: []
             )
+            setPreviousDue(id: reminder.id, previous: nil)
             advanced = true
         }
         return (active, advanced)
