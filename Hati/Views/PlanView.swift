@@ -123,12 +123,42 @@ struct PlanSection: View {
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, plan in
-                        planRow(plan)
+                        HatiSwipeRow(
+                            actions: [
+                                HatiSwipeAction(
+                                    title: plan.paused ? "Resume" : "Pause",
+                                    icon: plan.paused ? "play.fill" : "pause.fill",
+                                    color: Color(red: 0x53 / 255.0, green: 0x66 / 255.0, blue: 0x5a / 255.0)
+                                ) {
+                                    Task { await model.togglePlanPause(plan) }
+                                },
+                                HatiSwipeAction(
+                                    title: "Delete",
+                                    icon: "trash",
+                                    color: Color(red: 0xa1 / 255.0, green: 0x40 / 255.0, blue: 0x36 / 255.0)
+                                ) {
+                                    confirm = ConfirmRequest(
+                                        title: "Delete \(plan.name)?",
+                                        message: "Existing transactions will be kept.",
+                                        actionTitle: "Delete",
+                                        action: { Task { await model.deletePlan(plan) } }
+                                    )
+                                },
+                            ],
+                            onTap: { editPlan = plan }
+                        ) {
+                            planRow(plan)
+                                .padding(.vertical, 10)
+                                .padding(.trailing, 2)
+                        }
                         if index < items.count - 1 {
                             Divider().overlay(HatiFormat.line)
                         }
                     }
                 }
+                Text("Swipe left for Pause / Delete, or tap a plan to edit it.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(HatiFormat.muted)
             }
         }
     }
@@ -165,33 +195,13 @@ struct PlanSection: View {
                         .foregroundStyle(HatiFormat.muted)
                 }
                 Spacer(minLength: 6)
-                VStack(alignment: .trailing, spacing: 6) {
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(HatiFormat.money(plan.amount))
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(HatiFormat.deepInk)
-                        Text(plan.kind == "income" ? "Income" : "Bill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(HatiFormat.muted)
-                    }
-                    Menu {
-                        Button("Skip occurrence") { Task { await model.skipPlan(plan) } }
-                        Button(plan.paused ? "Resume" : "Pause") { Task { await model.togglePlanPause(plan) } }
-                        Button("Edit") { editPlan = plan }
-                        Button("Delete", role: .destructive) {
-                            afterMenuDismiss {
-                                confirm = ConfirmRequest(
-                                    title: "Delete \(plan.name)?",
-                                    message: "Existing transactions will be kept.",
-                                    actionTitle: "Delete",
-                                    action: { Task { await model.deletePlan(plan) } }
-                                )
-                            }
-                        }
-                    } label: {
-                        HatiMenuLabel()
-                    }
-                    .accessibilityLabel("Actions for \(plan.name)")
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(HatiFormat.money(plan.amount))
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(HatiFormat.deepInk)
+                    Text(plan.kind == "income" ? "Income" : "Bill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(HatiFormat.muted)
                 }
             }
             if overdue {
@@ -199,17 +209,24 @@ struct PlanSection: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(Color(red: 0x8a / 255.0, green: 0x6a / 255.0, blue: 0x33 / 255.0))
             }
-            if plan.kind == "bill" {
-                Button(plan.paused ? "Resume" : "Mark paid") {
-                    if plan.paused { Task { await model.togglePlanPause(plan) } } else { payingPlan = plan }
+            HStack(spacing: 8) {
+                if plan.kind == "bill" {
+                    HatiActionChip(
+                        title: plan.paused ? "Resume" : "Mark paid",
+                        icon: plan.paused ? "play.fill" : "checkmark",
+                        primary: !plan.paused
+                    ) {
+                        if plan.paused { Task { await model.togglePlanPause(plan) } } else { payingPlan = plan }
+                    }
                 }
-                .buttonStyle(.bordered)
-                .tint(HatiFormat.green)
-                .font(.system(size: 12.5, weight: .semibold))
-                .disabled(plan.paused)
+                HatiActionChip(title: "Skip", icon: "forward.end") {
+                    Task { await model.skipPlan(plan) }
+                }
+                HatiActionChip(title: "Edit", icon: "pencil") {
+                    editPlan = plan
+                }
             }
         }
-        .padding(.vertical, 10)
     }
 }
 

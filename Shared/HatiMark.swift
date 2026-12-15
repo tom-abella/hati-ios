@@ -27,9 +27,12 @@ struct HatiLogoBadge: View {
     var size: CGFloat = 40
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
-            .fill(HatiFormat.green)
+        Image("HatiLogo")
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
             .frame(width: size, height: size)
-            .overlay(HatiMark(size: size * 0.62, color: HatiFormat.paleGreen))
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.235, style: .continuous))
+            .accessibilityHidden(true)
     }
 }

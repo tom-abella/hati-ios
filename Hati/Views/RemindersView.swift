@@ -79,12 +79,39 @@ struct RemindersSection: View {
                     } else {
                         VStack(spacing: 0) {
                             ForEach(Array(sorted.enumerated()), id: \.element.id) { index, reminder in
-                                reminderRow(reminder)
+                                HatiSwipeRow(
+                                    actions: [
+                                        HatiSwipeAction(title: "Edit", icon: "pencil", color: HatiFormat.green) {
+                                            editReminder = reminder
+                                        },
+                                        HatiSwipeAction(
+                                            title: "Delete",
+                                            icon: "trash",
+                                            color: Color(red: 0xa1 / 255.0, green: 0x40 / 255.0, blue: 0x36 / 255.0)
+                                        ) {
+                                            let willReplenish = reminder.paid && !(reminder.card_id ?? "").isEmpty
+                                            confirm = ConfirmRequest(
+                                                title: "Delete \(reminder.title)?",
+                                                message: willReplenish ? "Its payment will no longer replenish the card balance." : "",
+                                                actionTitle: "Delete",
+                                                action: { Task { await model.deleteReminder(reminder) } }
+                                            )
+                                        },
+                                    ],
+                                    onTap: { editReminder = reminder }
+                                ) {
+                                    reminderRow(reminder)
+                                        .padding(.vertical, 10)
+                                        .padding(.trailing, 2)
+                                }
                                 if index < sorted.count - 1 {
                                     Divider().overlay(HatiFormat.line)
                                 }
                             }
                         }
+                        Text("Swipe left for Edit / Delete, or tap a reminder to edit it.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(HatiFormat.muted)
                     }
                 }
             }
@@ -143,29 +170,21 @@ struct RemindersSection: View {
                 Spacer(minLength: 6)
                 if isBusy {
                     ProgressView()
-                } else {
-                    Menu {
-                        Button(reminder.paid ? "Undo payment" : "Mark paid") { markPaid(reminder) }
-                        Button("Edit") { editReminder = reminder }
-                        Button("Delete", role: .destructive) {
-                            let willReplenish = reminder.paid && !(reminder.card_id ?? "").isEmpty
-                            afterMenuDismiss {
-                                confirm = ConfirmRequest(
-                                    title: "Delete \(reminder.title)?",
-                                    message: willReplenish ? "Its payment will no longer replenish the card balance." : "",
-                                    actionTitle: "Delete",
-                                    action: { Task { await model.deleteReminder(reminder) } }
-                                )
-                            }
-                        }
-                    } label: {
-                        HatiMenuLabel()
-                    }
-                    .accessibilityLabel("Actions for \(reminder.title)")
+                }
+            }
+            HStack(spacing: 8) {
+                HatiActionChip(
+                    title: reminder.paid ? "Undo payment" : "Mark paid",
+                    icon: reminder.paid ? "arrow.uturn.backward" : "checkmark",
+                    primary: !reminder.paid
+                ) {
+                    markPaid(reminder)
+                }
+                HatiActionChip(title: "Edit", icon: "pencil") {
+                    editReminder = reminder
                 }
             }
         }
-        .padding(.vertical, 10)
     }
 
     private func markPaid(_ reminder: ReminderRow) {

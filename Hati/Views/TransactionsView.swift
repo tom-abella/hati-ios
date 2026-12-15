@@ -4,6 +4,7 @@ struct TransactionsSection: View {
     @EnvironmentObject var model: AppModel
     @State private var showAdd = false
     @State private var editingTx: TxRow?
+    @State private var confirm: ConfirmRequest?
 
     private var monthTx: [TxRow] { model.transactions(forMonth: model.selectedMonth) }
 
@@ -79,19 +80,37 @@ struct TransactionsSection: View {
                     HatiPanel("THIS MONTH", "\(monthTx.count) transaction\(monthTx.count == 1 ? "" : "s")") {
                         VStack(spacing: 0) {
                             ForEach(Array(monthTx.enumerated()), id: \.element.id) { index, tx in
-                                TransactionRow(tx: tx)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture { editingTx = tx }
-                                    .swipeActionsRow {
-                                        Task { await model.deleteTransaction(tx) }
-                                    }
+                                HatiSwipeRow(
+                                    actions: [
+                                        HatiSwipeAction(title: "Edit", icon: "pencil", color: HatiFormat.green) {
+                                            editingTx = tx
+                                        },
+                                        HatiSwipeAction(
+                                            title: "Delete",
+                                            icon: "trash",
+                                            color: Color(red: 0xa1 / 255.0, green: 0x40 / 255.0, blue: 0x36 / 255.0)
+                                        ) {
+                                            confirm = ConfirmRequest(
+                                                title: "Delete \(tx.category.isEmpty ? "transaction" : tx.category)?",
+                                                message: "This transaction will be removed from your balances.",
+                                                actionTitle: "Delete",
+                                                action: { Task { await model.deleteTransaction(tx) } }
+                                            )
+                                        },
+                                    ],
+                                    onTap: { editingTx = tx }
+                                ) {
+                                    TransactionRow(tx: tx)
+                                        .padding(.vertical, 6)
+                                        .padding(.trailing, 2)
+                                }
                                 if index < monthTx.count - 1 {
                                     Divider().overlay(HatiFormat.line)
                                 }
                             }
                         }
                     }
-                    Text("Tap a transaction to edit it. Long-press to delete.")
+                    Text("Swipe left for Edit / Delete, or tap a transaction to edit it.")
                         .font(.system(size: 11))
                         .foregroundStyle(HatiFormat.muted)
                 }
@@ -107,6 +126,7 @@ struct TransactionsSection: View {
         .sheet(item: $editingTx) { tx in
             EditTransactionView(tx: tx).environmentObject(model)
         }
+        .hatiConfirm($confirm)
     }
 
     private func transactionsCsv() -> String {
@@ -119,17 +139,6 @@ struct TransactionsSection: View {
             rows.append(fields.map { "\"\($0.replacingOccurrences(of: "\"", with: "\"\""))\"" }.joined(separator: ","))
         }
         return rows.joined(separator: "\r\n")
-    }
-}
-
-extension View {
-    /// Small helper so rows can offer a delete action without a List.
-    func swipeActionsRow(_ delete: @escaping () -> Void) -> some View {
-        self.contextMenu {
-            Button(role: .destructive, action: delete) {
-                Label("Delete", systemImage: "trash")
-            }
-        }
     }
 }
 

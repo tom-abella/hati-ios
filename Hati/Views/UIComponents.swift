@@ -318,3 +318,30 @@ struct HatiSwipeRow<Content: View>: View {
         dragStart = 0
     }
 }
+
+/// Small inline press button used for primary row actions (Mark paid, Skip, Edit...).
+struct HatiActionChip: View {
+    let title: String
+    let icon: String
+    var primary: Bool = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 10, weight: .bold))
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(primary ? Color.white : HatiFormat.green)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 7)
+            .background(primary ? HatiFormat.green : Color(red: 0xf2 / 255.0, green: 0xf5 / 255.0, blue: 0xf0 / 255.0))
+            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+}
