@@ -62,9 +62,9 @@ account (email + password). No backend changes are needed.
     plus this month's spent / income totals.
   Tiles open Hati via `hati://tab/<overview|plan|accounts|transactions|cards|reminders>`.
 - Shortcuts / Siri (App Intents in `Hati/HatiIntents.swift`): "Mark Hati Reminder Paid"
-  (picks a reminder, monthly ones move to next month), "Add Hati Expense" (amount, category,
-  optional note, and **Paid with** — pick any account or credit card), "Refresh Hati" (syncs
-  pending offline changes then reloads),
+  (picks a reminder, monthly ones move to next month), "Add Hati Expense" (amount, **Category**
+  pop-up picker from your categories, optional note, and **Paid with** — pick any account or
+  credit card), "Refresh Hati" (syncs pending offline changes then reloads),
   "Open Hati Tab" (opens the app on a tab). They appear in the Shortcuts app under Hati and
   as Siri phrases ("Mark a reminder paid in Hati", "Add an expense in Hati", "Refresh Hati").
   Automate them in Shortcuts → Automation (e.g. every payday 9:00 → Add Hati Expense, or

@@ -61,9 +61,9 @@ struct HatiReminderQuery: EntityQuery {
     }
 }
 
-struct HatiAccountEntity: AppEntity, Identifiable {
-    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Hati Account"
-    static var defaultQuery = HatiAccountQuery()
+struct HatiCategoryEntity: AppEntity, Identifiable {
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Hati Category"
+    static var defaultQuery = HatiCategoryQuery()
 
     let id: String
     let name: String
@@ -72,36 +72,45 @@ struct HatiAccountEntity: AppEntity, Identifiable {
         DisplayRepresentation(title: "\(name)")
     }
 
-    init(id: String, name: String) {
-        self.id = id
+    init(name: String) {
+        self.id = name.lowercased()
         self.name = name
     }
 }
 
-struct HatiAccountQuery: EntityQuery {
-    func entities(for identifiers: [String]) async throws -> [HatiAccountEntity] {
-        allAccounts().filter { identifiers.contains($0.id) }
+struct HatiCategoryQuery: EntityQuery {
+    func entities(for identifiers: [String]) async throws -> [HatiCategoryEntity] {
+        allCategories().filter { identifiers.contains($0.id) }
     }
 
-    func suggestedEntities() async throws -> [HatiAccountEntity] {
-        allAccounts()
+    func suggestedEntities() async throws -> [HatiCategoryEntity] {
+        allCategories()
     }
 
-    func defaultResult() async -> HatiAccountEntity? {
-        allAccounts().first
+    func defaultResult() async -> HatiCategoryEntity? {
+        allCategories().first
     }
 
-    private func allAccounts() -> [HatiAccountEntity] {
+    private func allCategories() -> [HatiCategoryEntity] {
+        var seen: [String: String] = [:]
+        func add(_ raw: String) {
+            let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, seen[name.lowercased()] == nil else { return }
+            seen[name.lowercased()] = name
+        }
         if let cache = HatiStore.localCache() {
-            return cache.accounts
-                .filter { $0.deleted_at == nil }
-                .sorted { $0.name < $1.name }
-                .map { HatiAccountEntity(id: $0.id, name: $0.name) }
+            for tx in cache.transactions where tx.deleted_at == nil {
+                add(tx.category)
+            }
         }
         if let snapshot = HatiStore.snapshot() {
-            return snapshot.accounts.map { HatiAccountEntity(id: $0.id, name: $0.name) }
+            for tx in snapshot.recent { add(tx.category) }
+            for top in snapshot.topCategories { add(top.name) }
         }
-        return []
+        for fallback in ["Groceries", "Dining", "Transport", "Bills", "Shopping", "Other"] {
+            add(fallback)
+        }
+        return seen.values.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }.map { HatiCategoryEntity(name: $0) }
     }
 }
 
@@ -300,7 +309,7 @@ struct HatiAddExpenseIntent: AppIntent {
     var amount: Double
 
     @Parameter(title: "Category")
-    var category: String
+    var category: HatiCategoryEntity
 
     @Parameter(title: "Paid with", description: "Choose an account or a credit card")
     var source: HatiPaymentSourceEntity?
@@ -318,7 +327,7 @@ struct HatiAddExpenseIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let message = await HatiIntentRunner.addExpense(
             amount: amount,
-            category: category,
+            category: category.name,
             sourceId: source?.id,
             sourceIsCard: source?.isCard ?? false,
             note: note
