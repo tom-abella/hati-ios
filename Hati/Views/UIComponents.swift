@@ -227,3 +227,94 @@ struct HatiMenuLabel: View {
             .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 }
+
+// MARK: - Swipe-to-reveal row actions
+
+struct HatiSwipeAction {
+    let title: String
+    let icon: String
+    let color: Color
+    let handler: () -> Void
+}
+
+/// A row whose content slides left to reveal trailing action buttons. Works inside a
+/// vertical ScrollView (vertical drags still scroll; horizontal drags reveal the actions).
+/// A plain tap runs `onTap` when the row is closed, or closes it when open.
+struct HatiSwipeRow<Content: View>: View {
+    let actions: [HatiSwipeAction]
+    var onTap: (() -> Void)?
+    private let content: Content
+    @State private var offset: CGFloat = 0
+    @State private var dragStart: CGFloat = 0
+
+    init(actions: [HatiSwipeAction], onTap: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
+        self.actions = actions
+        self.onTap = onTap
+        self.content = content()
+    }
+
+    private var revealWidth: CGFloat {
+        CGFloat(actions.count) * 78 + CGFloat(max(0, actions.count - 1)) * 6
+    }
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            HStack(spacing: 6) {
+                ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
+                    Button {
+                        close()
+                        action.handler()
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: action.icon)
+                                .font(.system(size: 15, weight: .semibold))
+                            Text(action.title)
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        .frame(width: 78, height: 64)
+                        .foregroundStyle(.white)
+                        .background(action.color)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .opacity(offset < -2 ? 1 : 0)
+
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.white)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if offset == 0 {
+                        onTap?()
+                    } else {
+                        close()
+                    }
+                }
+                .offset(x: offset)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 18)
+                        .onChanged { value in
+                            guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                            offset = min(0, max(-revealWidth, dragStart + value.translation.width))
+                        }
+                        .onEnded { value in
+                            guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                            let projected = dragStart + value.predictedEndTranslation.width
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                                offset = projected < -revealWidth * 0.45 ? -revealWidth : 0
+                            }
+                            dragStart = offset
+                        }
+                )
+        }
+        .clipped()
+        .animation(.spring(response: 0.28, dampingFraction: 0.85), value: offset)
+    }
+
+    private func close() {
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) { offset = 0 }
+        dragStart = 0
+    }
+}

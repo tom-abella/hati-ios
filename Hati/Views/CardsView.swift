@@ -57,12 +57,38 @@ struct CardsSection: View {
                     HatiPanel("BALANCES", "\(model.activeCards.count) card\(model.activeCards.count == 1 ? "" : "s")") {
                         VStack(spacing: 0) {
                             ForEach(Array(model.activeCards.enumerated()), id: \.element.id) { index, card in
-                                cardRow(card)
+                                HatiSwipeRow(
+                                    actions: [
+                                        HatiSwipeAction(title: "Edit", icon: "pencil", color: HatiFormat.green) {
+                                            editCard = card
+                                        },
+                                        HatiSwipeAction(
+                                            title: "Remove",
+                                            icon: "trash",
+                                            color: Color(red: 0xa1 / 255.0, green: 0x40 / 255.0, blue: 0x36 / 255.0)
+                                        ) {
+                                            confirm = ConfirmRequest(
+                                                title: "Remove \(card.name)?",
+                                                message: "Existing transactions and reminders will be kept.",
+                                                actionTitle: "Remove card",
+                                                action: { Task { await model.removeCard(card) } }
+                                            )
+                                        },
+                                    ],
+                                    onTap: { editCard = card }
+                                ) {
+                                    cardRow(card)
+                                        .padding(.vertical, 12)
+                                        .padding(.trailing, 2)
+                                }
                                 if index < model.activeCards.count - 1 {
                                     Divider().overlay(HatiFormat.line)
                                 }
                             }
                         }
+                        Text("Swipe left on a card for Edit / Remove, or tap it to edit.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(HatiFormat.muted)
                     }
                 }
 
@@ -96,32 +122,15 @@ struct CardsSection: View {
                     .foregroundStyle(HatiFormat.muted)
             }
             Spacer(minLength: 6)
-            VStack(alignment: .trailing, spacing: 6) {
+            VStack(alignment: .trailing, spacing: 3) {
                 Text(HatiFormat.money(available))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(available < 0 ? Color(red: 0xa3 / 255.0, green: 0x4f / 255.0, blue: 0x4f / 255.0) : HatiFormat.green)
                 Text("Estimated available credit")
                     .font(.system(size: 10.5))
                     .foregroundStyle(HatiFormat.muted)
-                Menu {
-                    Button("Edit") { editCard = card }
-                    Button("Remove", role: .destructive) {
-                        afterMenuDismiss {
-                            confirm = ConfirmRequest(
-                                title: "Remove \(card.name)?",
-                                message: "Existing transactions and reminders will be kept.",
-                                actionTitle: "Remove card",
-                                action: { Task { await model.removeCard(card) } }
-                            )
-                        }
-                    }
-                } label: {
-                    HatiMenuLabel()
-                }
-                .accessibilityLabel("Actions for \(card.name)")
             }
         }
-        .padding(.vertical, 12)
     }
 }
 
