@@ -69,11 +69,18 @@ struct NextBillSnapshot: Codable, Equatable {
     let amount: Int
 }
 
+/// Per-reminder repeat settings kept on this device (payment_reminders has no repeat column).
+struct ReminderRepeat: Codable, Equatable {
+    var monthly: Bool
+    var notifyTime: String?
+}
+
 // MARK: - Shared storage (App Group)
 
 enum HatiStore {
     private static let snapshotKey = "hati.snapshot.v1"
     private static let sessionKey = "hati.session.v1"
+    private static let repeatsKey = "hati.reminderRepeats.v1"
 
     static var defaults: UserDefaults {
         UserDefaults(suiteName: HatiConfig.appGroup) ?? .standard
@@ -121,6 +128,23 @@ enum HatiStore {
 
     static func clearSnapshot() {
         defaults.removeObject(forKey: snapshotKey)
+    }
+
+    // MARK: Monthly reminder settings (on-device; the reminders table has no repeat column)
+
+    static func reminderRepeats() -> [String: ReminderRepeat] {
+        guard let data = defaults.data(forKey: repeatsKey) else { return [:] }
+        return (try? decoder.decode([String: ReminderRepeat].self, from: data)) ?? [:]
+    }
+
+    static func saveReminderRepeats(_ repeats: [String: ReminderRepeat]) {
+        if let data = try? encoder.encode(repeats) {
+            defaults.set(data, forKey: repeatsKey)
+        }
+    }
+
+    static func clearReminderRepeats() {
+        defaults.removeObject(forKey: repeatsKey)
     }
 }
 

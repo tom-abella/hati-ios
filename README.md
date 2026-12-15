@@ -30,6 +30,10 @@ account (email + password). No backend changes are needed.
   lets you pick which recorded purchases a card statement payment covers; delete.
   Local notifications: an Enable button requests permission and bills/reminders with a
   notify time are scheduled on-device (replaces the web app's web-push cron).
+  Monthly reminders: toggle "Repeat every month" in the reminder editor — marking it paid
+  then advances the due date (same day, clamped), alert time and statement closing date
+  by one month and resets it to unpaid. The repeat flag is stored on-device (App Group),
+  since the Supabase reminders table has no repeat column.
 - **Widget** (small + medium) — net this month, income/spent, accounts total, available
   credit, next bill (or top category), due-reminder badge, updated time. Refreshes its own
   timeline every ~30 minutes by calling Supabase directly and refreshes the session if needed.

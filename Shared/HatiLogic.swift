@@ -78,6 +78,21 @@ enum HatiDate {
               let range = calendarUTC.range(of: .day, in: .month, for: first) else { return 30 }
         return range.count
     }
+
+    /// Adds whole months to a "yyyy-MM-dd" date, clamping the day to the target month's length
+    /// (e.g. 2026-01-31 + 1 month → 2026-02-28).
+    static func addMonths(_ value: String, _ months: Int) -> String {
+        guard let date = date(from: value) else { return value }
+        let day = calendarUTC.component(.day, from: date)
+        let ym = yearMonth(value)
+        guard let first = calendarUTC.date(from: DateComponents(year: ym.year, month: ym.month, day: 1)),
+              let shifted = calendarUTC.date(byAdding: .month, value: months, to: first) else { return value }
+        let parts = calendarUTC.dateComponents([.year, .month], from: shifted)
+        let year = parts.year ?? ym.year
+        let month = parts.month ?? ym.month
+        let clamped = min(day, daysInMonth(year: year, month: month))
+        return String(format: "%04d-%02d-%02d", year, month, clamped)
+    }
 }
 
 // MARK: - Deterministic UUIDs (v5, same as the web app's occurrenceId)

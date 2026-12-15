@@ -138,6 +138,9 @@ struct RemindersSection: View {
         let cardId = reminder.card_id ?? ""
         let hasCard = !cardId.isEmpty
         var meta: [String] = [HatiFormat.dayLabel(reminder.due_date ?? "")]
+        if model.isMonthlyReminder(reminder) {
+            meta.append("Monthly")
+        }
         if let sendAt = HatiDate.parseISO(reminder.send_at) {
             meta.append("alert \(HatiDate.manilaTimeLabel(sendAt))")
         }
@@ -217,6 +220,7 @@ struct ReminderEditorView: View {
     @State private var dueDate = Date()
     @State private var hasNotify = false
     @State private var notifyTime = ReminderEditorView.defaultTime
+    @State private var repeatMonthly = false
     @State private var cardId = ""
     @State private var amountText = ""
     @State private var hasStatement = false
@@ -249,6 +253,13 @@ struct ReminderEditorView: View {
                     if hasNotify {
                         DatePicker("Notification time", selection: $notifyTime, displayedComponents: .hourAndMinute)
                     }
+                }
+
+                Section("Repeat") {
+                    Toggle("Repeat every month", isOn: $repeatMonthly)
+                    Text("When marked paid, the due date, alert time and statement closing date move to next month and the reminder resets to unpaid.")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(HatiFormat.muted)
                 }
 
                 Section("Credit card (optional)") {
@@ -315,6 +326,7 @@ struct ReminderEditorView: View {
             hasNotify = true
             notifyTime = sendAt
         }
+        repeatMonthly = model.isMonthlyReminder(reminder)
         cardId = reminder.card_id ?? ""
         if let amount = reminder.amount, amount > 0 { amountText = pesoInput(amount) }
         if let statement = reminder.statement_closing_date, !statement.isEmpty, let date = HatiDate.date(from: statement) {
@@ -347,7 +359,8 @@ struct ReminderEditorView: View {
                     notifyTime: notifyTimeString,
                     card: card,
                     amountCentavos: amount,
-                    statementDate: statementString
+                    statementDate: statementString,
+                    repeatMonthly: repeatMonthly
                 )
             } else {
                 try await model.addReminder(
@@ -356,7 +369,8 @@ struct ReminderEditorView: View {
                     notifyTime: notifyTimeString,
                     card: card,
                     amountCentavos: amount,
-                    statementDate: statementString
+                    statementDate: statementString,
+                    repeatMonthly: repeatMonthly
                 )
             }
             dismiss()
