@@ -71,48 +71,28 @@ struct RemindersSection: View {
                     .buttonStyle(.plain)
                 }
 
-                HatiPanel("UPCOMING PAYMENTS", "\(sorted.count) reminder\(sorted.count == 1 ? "" : "s")") {
-                    if sorted.isEmpty {
+                if sorted.isEmpty {
+                    HatiPanel("UPCOMING PAYMENTS", "Reminders") {
                         Text("No reminders yet. Add a bill or a card payment due date above.")
                             .font(.system(size: 12.5))
                             .foregroundStyle(HatiFormat.muted)
-                    } else {
-                        VStack(spacing: 0) {
-                            ForEach(Array(sorted.enumerated()), id: \.element.id) { index, reminder in
-                                HatiSwipeRow(
-                                    actions: [
-                                        HatiSwipeAction(title: "Edit", icon: "pencil", color: HatiFormat.green) {
-                                            editReminder = reminder
-                                        },
-                                        HatiSwipeAction(
-                                            title: "Delete",
-                                            icon: "trash",
-                                            color: Color(red: 0xa1 / 255.0, green: 0x40 / 255.0, blue: 0x36 / 255.0)
-                                        ) {
-                                            let willReplenish = reminder.paid && !(reminder.card_id ?? "").isEmpty
-                                            confirm = ConfirmRequest(
-                                                title: "Delete \(reminder.title)?",
-                                                message: willReplenish ? "Its payment will no longer replenish the card balance." : "",
-                                                actionTitle: "Delete",
-                                                action: { Task { await model.deleteReminder(reminder) } }
-                                            )
-                                        },
-                                    ],
-                                    onTap: { editReminder = reminder }
-                                ) {
-                                    reminderRow(reminder)
-                                        .padding(.vertical, 10)
-                                        .padding(.trailing, 2)
-                                }
-                                if index < sorted.count - 1 {
-                                    Divider().overlay(HatiFormat.line)
+                    }
+                } else {
+                    ForEach(grouped) { group in
+                        HatiPanel(group.eyebrow, group.title) {
+                            VStack(spacing: 0) {
+                                ForEach(Array(group.items.enumerated()), id: \.element.id) { index, reminder in
+                                    reminderSwipeRow(reminder)
+                                    if index < group.items.count - 1 {
+                                        Divider().overlay(HatiFormat.line)
+                                    }
                                 }
                             }
                         }
-                        Text("Swipe left for Edit / Delete, or tap a reminder to edit it.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(HatiFormat.muted)
                     }
+                    Text("Swipe left for Edit / Delete, or tap a reminder to edit it.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(HatiFormat.muted)
                 }
             }
             .padding(.horizontal, 20)
@@ -130,6 +110,87 @@ struct RemindersSection: View {
             StatementReviewView(reminder: reminder).environmentObject(model)
         }
         .hatiConfirm($confirm)
+    }
+
+    private struct ReminderMonthGroup: Identifiable {
+        let id: String
+        let eyebrow: String
+        let title: String
+        let items: [ReminderRow]
+    }
+
+    /// Splits reminders into this month (including any overdue from earlier months) and next month / later.
+    private var grouped: [ReminderMonthGroup] {
+        let current = HatiDate.monthKey()
+        let next = HatiDate.shiftMonth(current, by: 1)
+        let all = model.activeReminders.sorted { ($0.due_date ?? "") < ($1.due_date ?? "") }
+        var currentMonth: [ReminderRow] = []
+        var nextMonth: [ReminderRow] = []
+        var later: [ReminderRow] = []
+        for reminder in all {
+            let prefix = String((reminder.due_date ?? "").prefix(7))
+            if prefix <= current {
+                currentMonth.append(reminder)
+            } else if prefix == next {
+                nextMonth.append(reminder)
+            } else {
+                later.append(reminder)
+            }
+        }
+        var groups: [ReminderMonthGroup] = []
+        if !currentMonth.isEmpty {
+            groups.append(ReminderMonthGroup(
+                id: "current",
+                eyebrow: "THIS MONTH · \(HatiFormat.monthTitle(current).uppercased())",
+                title: "\(currentMonth.count) due this month",
+                items: currentMonth
+            ))
+        }
+        if !nextMonth.isEmpty {
+            groups.append(ReminderMonthGroup(
+                id: "next",
+                eyebrow: "NEXT MONTH · \(HatiFormat.monthTitle(next).uppercased())",
+                title: "\(nextMonth.count) due next month",
+                items: nextMonth
+            ))
+        }
+        if !later.isEmpty {
+            groups.append(ReminderMonthGroup(
+                id: "later",
+                eyebrow: "LATER",
+                title: "\(later.count) upcoming later",
+                items: later
+            ))
+        }
+        return groups
+    }
+
+    private func reminderSwipeRow(_ reminder: ReminderRow) -> some View {
+        HatiSwipeRow(
+            actions: [
+                HatiSwipeAction(title: "Edit", icon: "pencil", color: HatiFormat.green) {
+                    editReminder = reminder
+                },
+                HatiSwipeAction(
+                    title: "Delete",
+                    icon: "trash",
+                    color: Color(red: 0xa1 / 255.0, green: 0x40 / 255.0, blue: 0x36 / 255.0)
+                ) {
+                    let willReplenish = reminder.paid && !(reminder.card_id ?? "").isEmpty
+                    confirm = ConfirmRequest(
+                        title: "Delete \(reminder.title)?",
+                        message: willReplenish ? "Its payment will no longer replenish the card balance." : "",
+                        actionTitle: "Delete",
+                        action: { Task { await model.deleteReminder(reminder) } }
+                    )
+                },
+            ],
+            onTap: { editReminder = reminder }
+        ) {
+            reminderRow(reminder)
+                .padding(.vertical, 10)
+                .padding(.trailing, 2)
+        }
     }
 
     private func reminderRow(_ reminder: ReminderRow) -> some View {

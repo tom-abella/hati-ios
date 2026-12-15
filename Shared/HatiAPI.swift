@@ -57,6 +57,7 @@ struct ReminderRow: Decodable, Identifiable, Equatable {
     let version: String?
     let deleted_at: String?
     let statement_closing_date: String?
+    let repeat_monthly: Bool?
 }
 
 struct AllocationRow: Decodable, Equatable {
@@ -94,6 +95,7 @@ struct HatiData {
     let reminders: [ReminderRow]
     let allocations: [AllocationRow]
     let plans: [PlanRow]
+    let hasRepeatColumn: Bool
 }
 
 // MARK: - API
@@ -283,11 +285,7 @@ struct HatiAPI {
             query: "select=id,name,credit_limit,deleted_at&deleted_at=is.null&order=name.asc&limit=200",
             token: token
         )
-        async let reminders: [ReminderRow] = getRows(
-            "rest/v1/payment_reminders",
-            query: "select=id,title,due_date,paid,card_id,amount,send_at,version,deleted_at,statement_closing_date&deleted_at=is.null&order=due_date.asc&limit=500",
-            token: token
-        )
+        async let reminderLoad: ReminderLoad = loadReminders(token: token)
         async let allocations: [AllocationRow] = getRows(
             "rest/v1/primary_statement_allocations",
             query: "select=reminder_id,transaction_id,amount&limit=2000",
@@ -299,16 +297,37 @@ struct HatiAPI {
             token: token
         )
 
+        let loadedReminders = await reminderLoad
         let data = HatiData(
             transactions: try await transactions,
             accounts: (try? await accounts) ?? [],
             transfers: (try? await transfers) ?? [],
             cards: (try? await cards) ?? [],
-            reminders: (try? await reminders) ?? [],
+            reminders: loadedReminders.rows,
             allocations: (try? await allocations) ?? [],
-            plans: (try? await plans) ?? []
+            plans: (try? await plans) ?? [],
+            hasRepeatColumn: loadedReminders.hasRepeatColumn
         )
         return (data, active)
+    }
+
+    struct ReminderLoad {
+        let rows: [ReminderRow]
+        let hasRepeatColumn: Bool
+    }
+
+    /// Loads payment reminders with the optional repeat_monthly column when the SQL update has
+    /// been applied, falling back to the original column set otherwise.
+    private func loadReminders(token: String) async -> ReminderLoad {
+        let columns = "select=id,title,due_date,paid,card_id,amount,send_at,version,deleted_at,statement_closing_date"
+        let filter = "&deleted_at=is.null&order=due_date.asc&limit=500"
+        if let rows: [ReminderRow] = try? await getRows("rest/v1/payment_reminders", query: columns + ",repeat_monthly" + filter, token: token) {
+            return ReminderLoad(rows: rows, hasRepeatColumn: true)
+        }
+        if let rows: [ReminderRow] = try? await getRows("rest/v1/payment_reminders", query: columns + filter, token: token) {
+            return ReminderLoad(rows: rows, hasRepeatColumn: false)
+        }
+        return ReminderLoad(rows: [], hasRepeatColumn: false)
     }
 
     // MARK: Transactions
@@ -501,6 +520,20 @@ struct HatiAPI {
         payload["p_previous_version"] = previousVersion ?? NSNull()
         payload["p_statement_closing_date"] = statementDate ?? NSNull()
         try await write(path: "rest/v1/rpc/save_payment_reminder_v3", payload: payload, token: active.accessToken, fallback: "Could not save this reminder.")
+        return active
+    }
+
+    /// Stores the monthly repeat flag directly on the reminder row (requires the repeat_monthly column).
+    func setReminderRepeatMonthly(session: HatiSession, id: String, monthly: Bool) async throws -> HatiSession {
+        let active = try await validSession(session)
+        try await write(
+            path: "rest/v1/payment_reminders",
+            query: "id=eq.\(id)",
+            method: "PATCH",
+            payload: ["repeat_monthly": monthly],
+            token: active.accessToken,
+            fallback: "Could not save the repeat setting."
+        )
         return active
     }
 }

@@ -39,6 +39,7 @@ final class AppModel: ObservableObject {
     @Published var isDemo = false
     @Published var notificationsEnabled = false
     @Published var reminderRepeats: [String: ReminderRepeat] = [:]
+    private var hasServerRepeatColumn = false
 
     let api = HatiAPI()
 
@@ -79,8 +80,8 @@ final class AppModel: ObservableObject {
             TransferRow(id: "tr1", from_account_id: "a1", to_account_id: "a2", amount: 200000, date: "2026-12-10", note: "Savings top-up", deleted_at: nil),
         ]
         reminders = [
-            ReminderRow(id: "r1", title: "Internet bill", due_date: "2026-12-16", paid: false, card_id: "", amount: 0, send_at: nil, version: "v1", deleted_at: nil, statement_closing_date: nil),
-            ReminderRow(id: "r2", title: "Rewards Visa statement", due_date: "2026-12-28", paid: false, card_id: "c1", amount: 350000, send_at: nil, version: "v2", deleted_at: nil, statement_closing_date: "2026-12-20"),
+            ReminderRow(id: "r1", title: "Internet bill", due_date: "2026-12-16", paid: false, card_id: "", amount: 0, send_at: nil, version: "v1", deleted_at: nil, statement_closing_date: nil, repeat_monthly: true),
+            ReminderRow(id: "r2", title: "Rewards Visa statement", due_date: "2026-12-28", paid: false, card_id: "c1", amount: 350000, send_at: nil, version: "v2", deleted_at: nil, statement_closing_date: "2026-12-20", repeat_monthly: false),
         ]
         reminderRepeats = ["r1": ReminderRepeat(monthly: true, notifyTime: "09:00")]
         plans = [
@@ -164,10 +165,11 @@ final class AppModel: ObservableObject {
     }
 
     func isMonthlyReminder(_ reminder: ReminderRow) -> Bool {
-        reminderRepeats[reminder.id]?.monthly ?? false
+        if let serverFlag = reminder.repeat_monthly { return serverFlag }
+        return reminderRepeats[reminder.id]?.monthly ?? false
     }
 
-    private func setReminderRepeat(id: String, monthly: Bool, notifyTime: String) {
+    private func setReminderRepeat(id: String, monthly: Bool, notifyTime: String) async {
         var repeats = reminderRepeats
         if monthly {
             let time = notifyTime.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -177,6 +179,16 @@ final class AppModel: ObservableObject {
         }
         reminderRepeats = repeats
         HatiStore.saveReminderRepeats(repeats)
+        // When the repeat_monthly column exists (SQL update applied), store the flag in Supabase too.
+        if hasServerRepeatColumn {
+            do {
+                try await apply { session in
+                    try await self.api.setReminderRepeatMonthly(session: session, id: id, monthly: monthly)
+                }
+            } catch {
+                self.error = friendly(error)
+            }
+        }
     }
 
     var categorySuggestions: [String] {
@@ -259,6 +271,7 @@ final class AppModel: ObservableObject {
         HatiStore.clearSnapshot()
         reminderRepeats = [:]
         HatiStore.clearReminderRepeats()
+        hasServerRepeatColumn = false
         await HatiNotifications.clear()
         WidgetCenter.shared.reloadAllTimelines()
     }
@@ -313,6 +326,7 @@ final class AppModel: ObservableObject {
         reminders = data.reminders.filter { $0.deleted_at == nil }
         allocations = data.allocations
         plans = data.plans.filter { $0.deleted_at == nil }
+        hasServerRepeatColumn = data.hasRepeatColumn
         let fresh = HatiBuilder.snapshot(from: data)
         snapshot = fresh
         HatiStore.save(fresh)
@@ -765,7 +779,7 @@ final class AppModel: ObservableObject {
                 supplementaryIds: []
             )
         }
-        setReminderRepeat(id: id, monthly: repeatMonthly, notifyTime: notifyTime)
+        await setReminderRepeat(id: id, monthly: repeatMonthly, notifyTime: notifyTime)
         return id
     }
 
@@ -804,7 +818,7 @@ final class AppModel: ObservableObject {
                 supplementaryIds: []
             )
         }
-        setReminderRepeat(id: reminder.id, monthly: repeatMonthly, notifyTime: notifyTime)
+        await setReminderRepeat(id: reminder.id, monthly: repeatMonthly, notifyTime: notifyTime)
     }
 
     func toggleReminderPaid(_ reminder: ReminderRow, primaryIds: [String] = []) async throws {
@@ -912,7 +926,7 @@ final class AppModel: ObservableObject {
                     supplementaryIds: []
                 )
             }
-            setReminderRepeat(id: reminder.id, monthly: false, notifyTime: "")
+            await setReminderRepeat(id: reminder.id, monthly: false, notifyTime: "")
         } catch {
             self.error = friendly(error)
         }
