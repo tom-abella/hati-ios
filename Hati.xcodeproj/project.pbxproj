@@ -1,0 +1,500 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0096F909AB61690EB6026BBB /* OverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D032A51C982AECF34E0B6F4 /* OverviewView.swift */; };
+		0124EEFCB9B1E7287E050BAC /* HatiMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F1EC4B91B1E1604211C2456 /* HatiMark.swift */; };
+		131D6C200337C72727ED5DE5 /* SignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D76C1A6EB31F97C5D72FB569 /* SignInView.swift */; };
+		282531F78A845167C20B513E /* HatiApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87E8264A5CDD5C0A953D8FA8 /* HatiApp.swift */; };
+		2ED779189F2AA94B2765BD24 /* HatiAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A05E6ED81C1106F91F552FE0 /* HatiAPI.swift */; };
+		4A12E1225B3F5C295D48951E /* HatiAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A05E6ED81C1106F91F552FE0 /* HatiAPI.swift */; };
+		80118BC9CDF7017E9085E83E /* HatiShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED7A198317B5494E0C52077A /* HatiShared.swift */; };
+		860F64EFE9A22FD2258EA56C /* TransactionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AD131B268F2F80F9C474BAA /* TransactionsView.swift */; };
+		90124177538284F1BD4E0B2A /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DB2FC5338F707EA6EEC02B7 /* AppModel.swift */; };
+		97278B5935FAEE4951D142A6 /* HatiMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F1EC4B91B1E1604211C2456 /* HatiMark.swift */; };
+		9CDC79CCF5A0344278E30E82 /* AddTransactionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98F2659921A00983CB5DF95A /* AddTransactionView.swift */; };
+		B9B2177FC6EB8C3C8EF6972A /* HatiConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65FCBD6356E4BE2373341440 /* HatiConfig.swift */; };
+		BE630D079094F31D339CA379 /* HatiShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED7A198317B5494E0C52077A /* HatiShared.swift */; };
+		D598D1003E8301C4D059C3FE /* HatiWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7332FBE800528DF591FF0A1C /* HatiWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		DC1DC89C5AF8A78AEA3CEAD5 /* HatiConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65FCBD6356E4BE2373341440 /* HatiConfig.swift */; };
+		DD160B8FA3DC0EEE349A0875 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 188A15FCFB2D97C7A274ECE5 /* Assets.xcassets */; };
+		DEAFC37A79492A47D082BA87 /* HatiWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ADAD671F6160E3D3699C4D8 /* HatiWidget.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A34C537DAFF23FC27B8DAA31 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1D10AA799907E6D454B7A7C7 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 75EE44127E607B7E7EB1FAFC;
+			remoteInfo = HatiWidget;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		AF70936216ED2C9E542248B9 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				D598D1003E8301C4D059C3FE /* HatiWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		0AD131B268F2F80F9C474BAA /* TransactionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransactionsView.swift; sourceTree = "<group>"; };
+		188A15FCFB2D97C7A274ECE5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		1ADAD671F6160E3D3699C4D8 /* HatiWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HatiWidget.swift; sourceTree = "<group>"; };
+		1DB2FC5338F707EA6EEC02B7 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		2F1EC4B91B1E1604211C2456 /* HatiMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HatiMark.swift; sourceTree = "<group>"; };
+		65FCBD6356E4BE2373341440 /* HatiConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HatiConfig.swift; sourceTree = "<group>"; };
+		7332FBE800528DF591FF0A1C /* HatiWidget.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = HatiWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		7D032A51C982AECF34E0B6F4 /* OverviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverviewView.swift; sourceTree = "<group>"; };
+		853B631798FD0F8F066FFEDC /* Hati.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Hati.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		87E8264A5CDD5C0A953D8FA8 /* HatiApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HatiApp.swift; sourceTree = "<group>"; };
+		98F2659921A00983CB5DF95A /* AddTransactionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddTransactionView.swift; sourceTree = "<group>"; };
+		A05E6ED81C1106F91F552FE0 /* HatiAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HatiAPI.swift; sourceTree = "<group>"; };
+		D76C1A6EB31F97C5D72FB569 /* SignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInView.swift; sourceTree = "<group>"; };
+		ED7A198317B5494E0C52077A /* HatiShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HatiShared.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		30A6688640D14240767BEDC4 /* HatiWidget */ = {
+			isa = PBXGroup;
+			children = (
+				1ADAD671F6160E3D3699C4D8 /* HatiWidget.swift */,
+			);
+			path = HatiWidget;
+			sourceTree = "<group>";
+		};
+		5D58AEBFA8C2E4256CB2F694 = {
+			isa = PBXGroup;
+			children = (
+				FAD99B3B6417D53BFE80C88E /* Hati */,
+				30A6688640D14240767BEDC4 /* HatiWidget */,
+				6BD4173BEBFDC5EE0E5B8F70 /* Shared */,
+				C40FA3F801D4CB1161423788 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		6BD4173BEBFDC5EE0E5B8F70 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				A05E6ED81C1106F91F552FE0 /* HatiAPI.swift */,
+				65FCBD6356E4BE2373341440 /* HatiConfig.swift */,
+				2F1EC4B91B1E1604211C2456 /* HatiMark.swift */,
+				ED7A198317B5494E0C52077A /* HatiShared.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		C40FA3F801D4CB1161423788 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				853B631798FD0F8F066FFEDC /* Hati.app */,
+				7332FBE800528DF591FF0A1C /* HatiWidget.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		F187C07F371073A22E82BF5B /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				98F2659921A00983CB5DF95A /* AddTransactionView.swift */,
+				7D032A51C982AECF34E0B6F4 /* OverviewView.swift */,
+				D76C1A6EB31F97C5D72FB569 /* SignInView.swift */,
+				0AD131B268F2F80F9C474BAA /* TransactionsView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		FAD99B3B6417D53BFE80C88E /* Hati */ = {
+			isa = PBXGroup;
+			children = (
+				1DB2FC5338F707EA6EEC02B7 /* AppModel.swift */,
+				188A15FCFB2D97C7A274ECE5 /* Assets.xcassets */,
+				87E8264A5CDD5C0A953D8FA8 /* HatiApp.swift */,
+				F187C07F371073A22E82BF5B /* Views */,
+			);
+			path = Hati;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		75EE44127E607B7E7EB1FAFC /* HatiWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FAA3FA935735342583868831 /* Build configuration list for PBXNativeTarget "HatiWidget" */;
+			buildPhases = (
+				500D799840DF06AE270EBB65 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = HatiWidget;
+			packageProductDependencies = (
+			);
+			productName = HatiWidget;
+			productReference = 7332FBE800528DF591FF0A1C /* HatiWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		B76A08A5C7973B1E3347A52F /* Hati */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7BB5548985A8FB0E56BCDCCC /* Build configuration list for PBXNativeTarget "Hati" */;
+			buildPhases = (
+				7173CC1E49F2F98BB6C732EE /* Sources */,
+				87C3D882E5049F5450F18DF2 /* Resources */,
+				AF70936216ED2C9E542248B9 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				64DC7E57533A21F7F465E1E1 /* PBXTargetDependency */,
+			);
+			name = Hati;
+			packageProductDependencies = (
+			);
+			productName = Hati;
+			productReference = 853B631798FD0F8F066FFEDC /* Hati.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		1D10AA799907E6D454B7A7C7 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					75EE44127E607B7E7EB1FAFC = {
+						DevelopmentTeam = 5YX23S56TZ;
+						ProvisioningStyle = Automatic;
+					};
+					B76A08A5C7973B1E3347A52F = {
+						DevelopmentTeam = 5YX23S56TZ;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 8F6E576E58874E29B90A9DCC /* Build configuration list for PBXProject "Hati" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 5D58AEBFA8C2E4256CB2F694;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = C40FA3F801D4CB1161423788 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				B76A08A5C7973B1E3347A52F /* Hati */,
+				75EE44127E607B7E7EB1FAFC /* HatiWidget */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		87C3D882E5049F5450F18DF2 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DD160B8FA3DC0EEE349A0875 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		500D799840DF06AE270EBB65 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4A12E1225B3F5C295D48951E /* HatiAPI.swift in Sources */,
+				B9B2177FC6EB8C3C8EF6972A /* HatiConfig.swift in Sources */,
+				0124EEFCB9B1E7287E050BAC /* HatiMark.swift in Sources */,
+				80118BC9CDF7017E9085E83E /* HatiShared.swift in Sources */,
+				DEAFC37A79492A47D082BA87 /* HatiWidget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7173CC1E49F2F98BB6C732EE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9CDC79CCF5A0344278E30E82 /* AddTransactionView.swift in Sources */,
+				90124177538284F1BD4E0B2A /* AppModel.swift in Sources */,
+				2ED779189F2AA94B2765BD24 /* HatiAPI.swift in Sources */,
+				282531F78A845167C20B513E /* HatiApp.swift in Sources */,
+				DC1DC89C5AF8A78AEA3CEAD5 /* HatiConfig.swift in Sources */,
+				97278B5935FAEE4951D142A6 /* HatiMark.swift in Sources */,
+				BE630D079094F31D339CA379 /* HatiShared.swift in Sources */,
+				0096F909AB61690EB6026BBB /* OverviewView.swift in Sources */,
+				131D6C200337C72727ED5DE5 /* SignInView.swift in Sources */,
+				860F64EFE9A22FD2258EA56C /* TransactionsView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		64DC7E57533A21F7F465E1E1 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 75EE44127E607B7E7EB1FAFC /* HatiWidget */;
+			targetProxy = A34C537DAFF23FC27B8DAA31 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		004291FE1DC36F83F88D205F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Hati/Hati.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Hati/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "com.abella-tl.hati";
+				PRODUCT_NAME = Hati;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		68724EBD8476207FB1410338 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Hati/Hati.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Hati/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "com.abella-tl.hati";
+				PRODUCT_NAME = Hati;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		7C0C39309C73751E2A9A042B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 5YX23S56TZ;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		C56261453C656F98024BB56E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = HatiWidget/HatiWidget.entitlements;
+				INFOPLIST_FILE = HatiWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "com.abella-tl.hati.widget";
+				PRODUCT_NAME = HatiWidget;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		E0F5976963B445E7977342C3 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = HatiWidget/HatiWidget.entitlements;
+				INFOPLIST_FILE = HatiWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "com.abella-tl.hati.widget";
+				PRODUCT_NAME = HatiWidget;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		FC4509732A2389C7428DEF8A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 5YX23S56TZ;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		7BB5548985A8FB0E56BCDCCC /* Build configuration list for PBXNativeTarget "Hati" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				004291FE1DC36F83F88D205F /* Debug */,
+				68724EBD8476207FB1410338 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		8F6E576E58874E29B90A9DCC /* Build configuration list for PBXProject "Hati" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FC4509732A2389C7428DEF8A /* Debug */,
+				7C0C39309C73751E2A9A042B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		FAA3FA935735342583868831 /* Build configuration list for PBXNativeTarget "HatiWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C56261453C656F98024BB56E /* Debug */,
+				E0F5976963B445E7977342C3 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 1D10AA799907E6D454B7A7C7 /* Project object */;
+}

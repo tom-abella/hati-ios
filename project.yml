@@ -1,0 +1,73 @@
+name: Hati
+options:
+  bundleIdPrefix: com.tomabella
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+settings:
+  base:
+    DEVELOPMENT_TEAM: 5YX23S56TZ
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+targets:
+  Hati:
+    type: application
+    platform: iOS
+    sources:
+      - path: Hati
+        excludes:
+          - Info.plist
+          - Hati.entitlements
+      - path: Shared
+    dependencies:
+      - target: HatiWidget
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.abella-tl.hati
+        PRODUCT_NAME: Hati
+        CODE_SIGN_ENTITLEMENTS: Hati/Hati.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: Hati/Info.plist
+      properties:
+        CFBundleDisplayName: Hati
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        ITSAppUsesNonExemptEncryption: false
+  HatiWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: HatiWidget
+        excludes:
+          - Info.plist
+          - HatiWidget.entitlements
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.abella-tl.hati.widget
+        PRODUCT_NAME: HatiWidget
+        CODE_SIGN_ENTITLEMENTS: HatiWidget/HatiWidget.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+    info:
+      path: HatiWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Hati Widget
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
