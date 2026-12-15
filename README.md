@@ -80,6 +80,14 @@ account (email + password). No backend changes are needed.
   credit, next bill (or top category), due-reminder badge, updated time. Refreshes its own
   timeline every ~30 minutes by calling Supabase directly and refreshes the session if needed.
 
+- **Split** — expense breakdowns for shared bills/trips. Create a breakdown (name, PHP),
+  add people, then keep adding expenses (name, amount, paid by, split among, date). Shows
+  each person's paid / fair share / balance and a settlement screen ("who owes whom") with
+  a shareable summary. Archive keeps history read-only; reopen to edit again. Centavos are
+  distributed deterministically so shares always add up exactly. Requires running
+  `sql/20261215100000_expense_breakdowns.sql` once in Supabase (tables + RLS); until then
+  changes stay queued on the phone.
+
 ### Not ported yet
 
 Supplementary-card invitations / shared-card balances, OCR image entry (Apple Pay / receipt

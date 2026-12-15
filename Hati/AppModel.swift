@@ -42,6 +42,9 @@ final class AppModel: ObservableObject {
     /// Changes made on this phone that still need to be sent to Supabase.
     @Published var pendingOps: [PendingOp] = []
     @Published var isOffline = false
+    @Published var breakdowns: [BreakdownRow] = []
+    @Published var splitParticipants: [ParticipantRow] = []
+    @Published var breakdownExpenses: [BreakdownExpenseRow] = []
     /// Tab requested by a widget/shortcut deep link (hati://tab/<section>); cleared once shown.
     @Published var requestedTab: HatiSection?
     private var hasServerRepeatColumn = false
@@ -66,9 +69,45 @@ final class AppModel: ObservableObject {
         if let stored = session, let cache = HatiStore.localCache(), cache.userId == stored.userId {
             applyCache(cache)
         }
+        if let stored = session, let split = HatiStore.splitCache(), split.userId == stored.userId {
+            applySplit(HatiSplitData(breakdowns: split.breakdowns, participants: split.participants, expenses: split.expenses))
+        }
     }
 
     var pendingCount: Int { pendingOps.count }
+
+    var activeBreakdowns: [BreakdownRow] { breakdowns.filter { $0.deleted_at == nil && !$0.isArchived } }
+    var archivedBreakdowns: [BreakdownRow] { breakdowns.filter { $0.deleted_at == nil && $0.isArchived } }
+
+    func splitParticipants(for breakdownId: String) -> [ParticipantRow] {
+        splitParticipants
+            .filter { $0.breakdown_id == breakdownId && $0.deleted_at == nil }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    func splitExpenses(for breakdownId: String) -> [BreakdownExpenseRow] {
+        breakdownExpenses
+            .filter { $0.breakdown_id == breakdownId && $0.deleted_at == nil }
+            .sorted { left, right in
+                left.expense_date == right.expense_date ? (left.created_at ?? "") > (right.created_at ?? "") : left.expense_date > right.expense_date
+            }
+    }
+
+    func splitTotal(for breakdownId: String) -> Int {
+        SplitMath.total(splitExpenses(for: breakdownId))
+    }
+
+    func splitTotals(for breakdownId: String) -> [SplitParticipantTotals] {
+        SplitMath.totals(participants: splitParticipants(for: breakdownId), expenses: splitExpenses(for: breakdownId))
+    }
+
+    func splitSettlements(for breakdownId: String) -> [SplitTransfer] {
+        SplitMath.settlements(splitTotals(for: breakdownId))
+    }
+
+    func splitParticipantName(_ id: String) -> String {
+        splitParticipants.first { $0.id == id }?.name ?? "Removed person"
+    }
 
     /// Handles hati:// links from the widget and Shortcuts (hati://tab/reminders etc.).
     func open(_ url: URL) {
@@ -304,6 +343,9 @@ final class AppModel: ObservableObject {
         pendingOps = []
         isOffline = false
         HatiStore.clearOfflineData()
+        breakdowns = []
+        splitParticipants = []
+        breakdownExpenses = []
         selectedMonth = HatiDate.monthKey()
         didLoad = false
         await HatiNotifications.clear()
@@ -322,6 +364,9 @@ final class AppModel: ObservableObject {
             reminders = []
             allocations = []
             plans = []
+            breakdowns = []
+            splitParticipants = []
+            breakdownExpenses = []
             didLoad = false
         }
         session = fresh
@@ -387,6 +432,9 @@ final class AppModel: ObservableObject {
             session = active
             HatiStore.save(session: active)
             apply(data)
+            if let split = try? await api.loadSplit(session: active) {
+                applySplit(split)
+            }
             isOffline = false
             error = syncWarning
             WidgetCenter.shared.reloadAllTimelines()
@@ -422,6 +470,9 @@ final class AppModel: ObservableObject {
         if let current = session, let cache = HatiStore.localCache(), cache.userId == current.userId {
             // Reload from disk so changes made by Shortcuts intents show up even without a network.
             applyCache(cache)
+        }
+        if let current = session, let split = HatiStore.splitCache(), split.userId == current.userId {
+            applySplit(HatiSplitData(breakdowns: split.breakdowns, participants: split.participants, expenses: split.expenses))
         }
         let count = pendingOps.count
         error = count == 0
@@ -477,6 +528,25 @@ final class AppModel: ObservableObject {
         ))
     }
 
+    private func saveSplitCache() {
+        guard let current = session, !isDemo else { return }
+        HatiStore.saveSplitCache(HatiSplitCache(
+            userId: current.userId,
+            breakdowns: breakdowns,
+            participants: splitParticipants,
+            expenses: breakdownExpenses
+        ))
+    }
+
+    private func applySplit(_ data: HatiSplitData) {
+        let ids = Set(data.breakdowns.map { $0.id })
+        breakdowns = data.breakdowns
+        // Ignore rows whose breakdown was deleted elsewhere.
+        splitParticipants = data.participants.filter { ids.contains($0.breakdown_id) }
+        breakdownExpenses = data.expenses.filter { ids.contains($0.breakdown_id) }
+        saveSplitCache()
+    }
+
     private func apply(_ data: HatiData) {
         transactions = data.transactions
         accounts = data.accounts.filter { $0.deleted_at == nil }
@@ -507,6 +577,7 @@ final class AppModel: ObservableObject {
     private func commitChange() async {
         rebuildSnapshotFromLocal()
         saveLocalCache()
+        saveSplitCache()
         await refresh()
     }
 
@@ -531,7 +602,11 @@ final class AppModel: ObservableObject {
             do {
                 active = try await replay(op, session: active)
             } catch let apiError as HatiAPIError {
-                if let status = apiError.status, (400..<500).contains(status), status != 401, status != 429 {
+                if let status = apiError.status, status == 404, op.kind.hasPrefix("split.") {
+                    // Split tables not created yet (SQL migration not applied): keep the change queued.
+                    remaining.append(op)
+                    stopped = true
+                } else if let status = apiError.status, (400..<500).contains(status), status != 401, status != 429 {
                     // The server rejected this change (validation or conflict): drop it, keep the rest.
                     // The repeat flag also lives on the phone, so a rejected repeat update (e.g. the
                     // repeat_monthly grant hasn't been applied yet) is ignored silently.
@@ -642,6 +717,52 @@ final class AppModel: ObservableObject {
             )
         case "reminder.repeat":
             return try await api.setReminderRepeatMonthly(session: session, id: d["id"]?.stringValue ?? "", monthly: d["monthly"]?.boolValue ?? false)
+        case "split.breakdown.create":
+            return try await api.createBreakdown(
+                session: session,
+                id: d["id"]?.stringValue ?? "",
+                userId: d["user_id"]?.stringValue ?? session.userId,
+                name: d["name"]?.stringValue ?? "",
+                currency: d["currency"]?.stringValue ?? "PHP"
+            )
+        case "split.breakdown.update":
+            return try await api.updateBreakdown(
+                session: session,
+                id: d["id"]?.stringValue ?? "",
+                changes: d["changes"]?.objectValue?.mapValues { $0.anyValue } ?? [:]
+            )
+        case "split.participant.create":
+            return try await api.createParticipant(
+                session: session,
+                id: d["id"]?.stringValue ?? "",
+                breakdownId: d["breakdown_id"]?.stringValue ?? "",
+                userId: d["user_id"]?.stringValue ?? session.userId,
+                name: d["name"]?.stringValue ?? ""
+            )
+        case "split.participant.update":
+            return try await api.updateParticipant(
+                session: session,
+                id: d["id"]?.stringValue ?? "",
+                changes: d["changes"]?.objectValue?.mapValues { $0.anyValue } ?? [:]
+            )
+        case "split.expense.create":
+            return try await api.createBreakdownExpense(
+                session: session,
+                id: d["id"]?.stringValue ?? "",
+                breakdownId: d["breakdown_id"]?.stringValue ?? "",
+                userId: d["user_id"]?.stringValue ?? session.userId,
+                name: d["name"]?.stringValue ?? "",
+                amount: d["amount"]?.intValue ?? 0,
+                payerId: d["payer_id"]?.stringValue ?? "",
+                participantIds: d["participant_ids"]?.arrayValue?.compactMap { $0.stringValue } ?? [],
+                date: d["expense_date"]?.stringValue ?? HatiDate.today()
+            )
+        case "split.expense.update":
+            return try await api.updateBreakdownExpense(
+                session: session,
+                id: d["id"]?.stringValue ?? "",
+                changes: d["changes"]?.objectValue?.mapValues { $0.anyValue } ?? [:]
+            )
         default:
             return session
         }
@@ -1393,6 +1514,213 @@ final class AppModel: ObservableObject {
                 tx.deleted_at == nil && tx.card_id == cardId && tx.type == "expense" && tx.date <= closingDate && !allocated.contains(tx.id)
             }
             .sorted { $0.date > $1.date }
+    }
+
+    // MARK: Expense breakdowns (Split)
+
+    @discardableResult
+    func addBreakdown(name: String, currency: String = "PHP") async throws -> String {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw HatiAPIError(message: "Enter a name for this breakdown.") }
+        guard clean.count <= 80 else { throw HatiAPIError(message: "Keep the name to 80 characters or fewer.") }
+        guard let user = session?.userId else { throw HatiAPIError(message: "Sign in first.") }
+        let id = HatiUUID.random()
+        breakdowns.insert(BreakdownRow(
+            id: id,
+            user_id: user,
+            name: clean,
+            currency: currency,
+            status: "active",
+            created_at: HatiDate.isoString(Date()),
+            updated_at: nil,
+            deleted_at: nil
+        ), at: 0)
+        enqueue(kind: "split.breakdown.create", data: ["id": id, "name": clean, "currency": currency, "user_id": user])
+        await commitChange()
+        return id
+    }
+
+    func renameBreakdown(_ breakdown: BreakdownRow, name: String) async throws {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw HatiAPIError(message: "Enter a name for this breakdown.") }
+        guard clean.count <= 80 else { throw HatiAPIError(message: "Keep the name to 80 characters or fewer.") }
+        if let index = breakdowns.firstIndex(where: { $0.id == breakdown.id }) {
+            breakdowns[index].name = clean
+        }
+        enqueue(kind: "split.breakdown.update", data: ["id": breakdown.id, "changes": ["name": clean]])
+        await commitChange()
+    }
+
+    func setBreakdownArchived(_ breakdown: BreakdownRow, archived: Bool) async throws {
+        let status = archived ? "archived" : "active"
+        if let index = breakdowns.firstIndex(where: { $0.id == breakdown.id }) {
+            breakdowns[index].status = status
+        }
+        enqueue(kind: "split.breakdown.update", data: ["id": breakdown.id, "changes": ["status": status]])
+        await commitChange()
+    }
+
+    func deleteBreakdown(_ breakdown: BreakdownRow) async {
+        breakdowns.removeAll { $0.id == breakdown.id }
+        splitParticipants.removeAll { $0.breakdown_id == breakdown.id }
+        breakdownExpenses.removeAll { $0.breakdown_id == breakdown.id }
+        enqueue(kind: "split.breakdown.update", data: ["id": breakdown.id, "changes": ["deleted_at": HatiDate.isoString(Date())]])
+        await commitChange()
+    }
+
+    @discardableResult
+    func addSplitParticipant(to breakdown: BreakdownRow, name: String) async throws -> String {
+        guard !breakdown.isArchived else { throw HatiAPIError(message: "Reopen this breakdown before adding people.") }
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw HatiAPIError(message: "Enter a name.") }
+        guard clean.count <= 80 else { throw HatiAPIError(message: "Keep the name to 80 characters or fewer.") }
+        if splitParticipants(for: breakdown.id).contains(where: { $0.name.caseInsensitiveCompare(clean) == .orderedSame }) {
+            throw HatiAPIError(message: "\(clean) is already in this breakdown.")
+        }
+        guard let user = session?.userId else { throw HatiAPIError(message: "Sign in first.") }
+        let id = HatiUUID.random()
+        splitParticipants.append(ParticipantRow(
+            id: id,
+            breakdown_id: breakdown.id,
+            user_id: user,
+            name: clean,
+            created_at: HatiDate.isoString(Date()),
+            deleted_at: nil
+        ))
+        enqueue(kind: "split.participant.create", data: [
+            "id": id, "breakdown_id": breakdown.id, "name": clean, "user_id": user,
+        ])
+        await commitChange()
+        return id
+    }
+
+    func renameSplitParticipant(_ participant: ParticipantRow, name: String) async throws {
+        guard !(breakdowns.first { $0.id == participant.breakdown_id }?.isArchived ?? false) else {
+            throw HatiAPIError(message: "Reopen this breakdown before editing people.")
+        }
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw HatiAPIError(message: "Enter a name.") }
+        guard clean.count <= 80 else { throw HatiAPIError(message: "Keep the name to 80 characters or fewer.") }
+        if splitParticipants(for: participant.breakdown_id).contains(where: { $0.id != participant.id && $0.name.caseInsensitiveCompare(clean) == .orderedSame }) {
+            throw HatiAPIError(message: "\(clean) is already in this breakdown.")
+        }
+        if let index = splitParticipants.firstIndex(where: { $0.id == participant.id }) {
+            splitParticipants[index].name = clean
+        }
+        enqueue(kind: "split.participant.update", data: ["id": participant.id, "changes": ["name": clean]])
+        await commitChange()
+    }
+
+    func removeSplitParticipant(_ participant: ParticipantRow, in breakdown: BreakdownRow) async throws {
+        guard !breakdown.isArchived else { throw HatiAPIError(message: "Reopen this breakdown before removing people.") }
+        let used = splitExpenses(for: breakdown.id).contains {
+            $0.payer_id == participant.id || $0.participant_ids.contains(participant.id)
+        }
+        guard !used else {
+            throw HatiAPIError(message: "\(participant.name) is on existing expenses. Reassign or delete those first.")
+        }
+        splitParticipants.removeAll { $0.id == participant.id }
+        enqueue(kind: "split.participant.update", data: ["id": participant.id, "changes": ["deleted_at": HatiDate.isoString(Date())]])
+        await commitChange()
+    }
+
+    private func validatedSplitExpense(
+        _ breakdown: BreakdownRow,
+        name: String,
+        amountCentavos: Int,
+        payerId: String,
+        participantIds: [String],
+        date: String,
+        allowArchived: Bool = false
+    ) throws -> (name: String, ids: [String]) {
+        if !allowArchived && breakdown.isArchived {
+            throw HatiAPIError(message: "Reopen this breakdown before adding expenses.")
+        }
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw HatiAPIError(message: "Enter an expense name.") }
+        guard clean.count <= 80 else { throw HatiAPIError(message: "Keep the name to 80 characters or fewer.") }
+        guard amountCentavos > 0 else { throw HatiAPIError(message: "Enter an amount greater than zero.") }
+        let people = splitParticipants(for: breakdown.id)
+        guard people.contains(where: { $0.id == payerId }) else { throw HatiAPIError(message: "Choose who paid.") }
+        let ids = Array(Set(participantIds)).sorted()
+        guard !ids.isEmpty else { throw HatiAPIError(message: "Choose at least one person to split with.") }
+        guard ids.allSatisfy({ id in people.contains { $0.id == id } }) else {
+            throw HatiAPIError(message: "One of the selected people is no longer in this breakdown.")
+        }
+        guard HatiDate.date(from: date) != nil else { throw HatiAPIError(message: "Choose a date.") }
+        return (clean, ids)
+    }
+
+    func addBreakdownExpense(
+        to breakdown: BreakdownRow,
+        name: String,
+        amountCentavos: Int,
+        payerId: String,
+        participantIds: [String],
+        date: String
+    ) async throws {
+        let validated = try validatedSplitExpense(breakdown, name: name, amountCentavos: amountCentavos, payerId: payerId, participantIds: participantIds, date: date)
+        guard let user = session?.userId else { throw HatiAPIError(message: "Sign in first.") }
+        let id = HatiUUID.random()
+        breakdownExpenses.insert(BreakdownExpenseRow(
+            id: id,
+            breakdown_id: breakdown.id,
+            user_id: user,
+            name: validated.name,
+            amount: amountCentavos,
+            payer_id: payerId,
+            participant_ids: validated.ids,
+            expense_date: date,
+            created_at: HatiDate.isoString(Date()),
+            updated_at: nil,
+            deleted_at: nil
+        ), at: 0)
+        enqueue(kind: "split.expense.create", data: [
+            "id": id,
+            "breakdown_id": breakdown.id,
+            "user_id": user,
+            "name": validated.name,
+            "amount": amountCentavos,
+            "payer_id": payerId,
+            "participant_ids": validated.ids,
+            "expense_date": date,
+        ])
+        await commitChange()
+    }
+
+    func updateBreakdownExpense(
+        _ expense: BreakdownExpenseRow,
+        in breakdown: BreakdownRow,
+        name: String,
+        amountCentavos: Int,
+        payerId: String,
+        participantIds: [String],
+        date: String
+    ) async throws {
+        let validated = try validatedSplitExpense(breakdown, name: name, amountCentavos: amountCentavos, payerId: payerId, participantIds: participantIds, date: date, allowArchived: true)
+        var changes: [String: Any] = [
+            "name": validated.name,
+            "amount": amountCentavos,
+            "payer_id": payerId,
+            "participant_ids": validated.ids,
+            "expense_date": date,
+        ]
+        if let index = breakdownExpenses.firstIndex(where: { $0.id == expense.id }) {
+            changes["updated_at"] = HatiDate.isoString(Date())
+            breakdownExpenses[index].name = validated.name
+            breakdownExpenses[index].amount = amountCentavos
+            breakdownExpenses[index].payer_id = payerId
+            breakdownExpenses[index].participant_ids = validated.ids
+            breakdownExpenses[index].expense_date = date
+        }
+        enqueue(kind: "split.expense.update", data: ["id": expense.id, "changes": changes])
+        await commitChange()
+    }
+
+    func deleteBreakdownExpense(_ expense: BreakdownExpenseRow, in breakdown: BreakdownRow) async {
+        breakdownExpenses.removeAll { $0.id == expense.id }
+        enqueue(kind: "split.expense.update", data: ["id": expense.id, "changes": ["deleted_at": HatiDate.isoString(Date())]])
+        await commitChange()
     }
 
     // MARK: Notifications

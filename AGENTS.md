@@ -224,3 +224,12 @@ xcrun devicectl device process launch --device <YOUR-IPHONE-UDID> com.abella-tl.
 
 - No API keys, tokens, or Supabase URLs-with-secrets in the repo or its history. `Shared/HatiConfig.local.swift` is git-ignored and must never be staged. The publishable key is client-side; the service-role key is never used in app code.
 - The repo is public: check `git status` and `git diff` for secrets before every push.
+
+## Split tab (expense breakdowns)
+
+- Tables: `expense_breakdowns`, `breakdown_participants`, `breakdown_expenses` (RLS owner-only), created by `sql/20261215100000_expense_breakdowns.sql`. All amounts are integer centavos; `breakdown_expenses.participant_ids` is a uuid array (payer may be outside the split).
+- Models + pure math live in `Shared/HatiSplit.swift` (`BreakdownRow`, `ParticipantRow`, `BreakdownExpenseRow`, `HatiSplitCache`, `SplitMath.shares/total/totals/settlements`). Never put calculation logic in views; keep centavo remainder distribution deterministic.
+- App state: `breakdowns`, `splitParticipants`, `breakdownExpenses` in `AppModel`; cached separately via `HatiStore.splitCache()/saveSplitCache()` (`hati-split-cache.json`, NOT inside `HatiLocalCache` so old caches still decode). `loadSplit` is tolerant (`try?`) during refresh.
+- Offline ops: `split.breakdown.create/update`, `split.participant.create/update`, `split.expense.create/update`; deletes are soft (`deleted_at` / update op). While the tables don't exist (404) split ops stay queued instead of being dropped. Participants in use by live expenses cannot be removed; archived breakdowns reject new expenses.
+- UI in `Hati/Views/SplitView.swift`: `SplitSection` (tab), `BreakdownDetailView`, `BreakdownExpenseEditor`, `BreakdownPersonSheet`, `BreakdownSettlementView`, `BreakdownNameSheet`. Reuses `HatiPanel`, `HatiSwipeRow`, `HatiActionChip`, `ConfirmRequest`.
+- The local render harness for split screens replaces `ScrollView`/`NavigationStack` with `Group` in a scratch copy and strips iOS-only modifiers (`navigationBarTitleDisplayMode`, `keyboardType`) before compiling for macOS; `ShareLink`/`Link` render as a yellow placeholder under ImageRenderer.

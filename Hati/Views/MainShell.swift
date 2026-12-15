@@ -7,6 +7,7 @@ enum HatiSection: String, CaseIterable, Identifiable {
     case transactions = "Transactions"
     case cards = "Cards"
     case reminders = "Reminders"
+    case split = "Split"
 
     var id: String { rawValue }
 }
@@ -41,6 +42,8 @@ struct MainShell: View {
                 CardsSection()
             case .reminders:
                 RemindersSection()
+            case .split:
+                SplitSection()
             }
         }
         .background(HatiFormat.cream.ignoresSafeArea())

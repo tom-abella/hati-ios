@@ -541,6 +541,106 @@ struct HatiAPI {
         )
         return active
     }
+
+    // MARK: Expense breakdowns (Split tab)
+
+    func loadSplit(session: HatiSession) async throws -> HatiSplitData {
+        let active = try await validSession(session)
+        let token = active.accessToken
+        async let breakdowns: [BreakdownRow] = getRows(
+            "rest/v1/expense_breakdowns",
+            query: "select=id,name,currency,status,created_at,updated_at,deleted_at&deleted_at=is.null&order=created_at.desc&limit=500",
+            token: token
+        )
+        async let participants: [ParticipantRow] = getRows(
+            "rest/v1/breakdown_participants",
+            query: "select=id,breakdown_id,name,created_at,deleted_at&deleted_at=is.null&order=name.asc&limit=2000",
+            token: token
+        )
+        async let expenses: [BreakdownExpenseRow] = getRows(
+            "rest/v1/breakdown_expenses",
+            query: "select=id,breakdown_id,name,amount,payer_id,participant_ids,expense_date,created_at,updated_at,deleted_at&deleted_at=is.null&order=expense_date.desc,created_at.desc&limit=5000",
+            token: token
+        )
+        return HatiSplitData(
+            breakdowns: try await breakdowns,
+            participants: (try? await participants) ?? [],
+            expenses: (try? await expenses) ?? []
+        )
+    }
+
+    func createBreakdown(session: HatiSession, id: String, userId: String, name: String, currency: String) async throws -> HatiSession {
+        let active = try await validSession(session)
+        let payload: [String: Any] = [
+            "id": id,
+            "user_id": userId,
+            "name": name,
+            "currency": currency,
+            "status": "active",
+        ]
+        try await write(path: "rest/v1/expense_breakdowns", payload: payload, token: active.accessToken, fallback: "Could not save this breakdown.")
+        return active
+    }
+
+    func updateBreakdown(session: HatiSession, id: String, changes: [String: Any]) async throws -> HatiSession {
+        let active = try await validSession(session)
+        var payload = changes
+        payload["updated_at"] = HatiDate.isoString(Date())
+        try await write(path: "rest/v1/expense_breakdowns", query: "id=eq.\(id)", method: "PATCH", payload: payload, token: active.accessToken, fallback: "Could not update this breakdown.")
+        return active
+    }
+
+    func createParticipant(session: HatiSession, id: String, breakdownId: String, userId: String, name: String) async throws -> HatiSession {
+        let active = try await validSession(session)
+        let payload: [String: Any] = [
+            "id": id,
+            "breakdown_id": breakdownId,
+            "user_id": userId,
+            "name": name,
+        ]
+        try await write(path: "rest/v1/breakdown_participants", payload: payload, token: active.accessToken, fallback: "Could not add this person.")
+        return active
+    }
+
+    func updateParticipant(session: HatiSession, id: String, changes: [String: Any]) async throws -> HatiSession {
+        let active = try await validSession(session)
+        try await write(path: "rest/v1/breakdown_participants", query: "id=eq.\(id)", method: "PATCH", payload: changes, token: active.accessToken, fallback: "Could not update this person.")
+        return active
+    }
+
+    func createBreakdownExpense(
+        session: HatiSession,
+        id: String,
+        breakdownId: String,
+        userId: String,
+        name: String,
+        amount: Int,
+        payerId: String,
+        participantIds: [String],
+        date: String
+    ) async throws -> HatiSession {
+        let active = try await validSession(session)
+        let payload: [String: Any] = [
+            "id": id,
+            "breakdown_id": breakdownId,
+            "user_id": userId,
+            "name": name,
+            "amount": amount,
+            "payer_id": payerId,
+            "participant_ids": participantIds,
+            "expense_date": date,
+        ]
+        try await write(path: "rest/v1/breakdown_expenses", payload: payload, token: active.accessToken, fallback: "Could not save this expense.")
+        return active
+    }
+
+    func updateBreakdownExpense(session: HatiSession, id: String, changes: [String: Any]) async throws -> HatiSession {
+        let active = try await validSession(session)
+        var payload = changes
+        payload["updated_at"] = HatiDate.isoString(Date())
+        try await write(path: "rest/v1/breakdown_expenses", query: "id=eq.\(id)", method: "PATCH", payload: payload, token: active.accessToken, fallback: "Could not update this expense.")
+        return active
+    }
 }
 
 // MARK: - Snapshot builder

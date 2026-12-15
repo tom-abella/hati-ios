@@ -290,6 +290,7 @@ enum HatiStore {
 
     private static var cacheURL: URL { containerURL.appendingPathComponent("hati-local-cache.json") }
     private static var pendingURL: URL { containerURL.appendingPathComponent("hati-pending-ops.json") }
+    private static var splitURL: URL { containerURL.appendingPathComponent("hati-split-cache.json") }
 
     static func localCache() -> HatiLocalCache? {
         guard let data = try? Data(contentsOf: cacheURL) else { return nil }
@@ -317,9 +318,22 @@ enum HatiStore {
         }
     }
 
+    static func splitCache() -> HatiSplitCache? {
+        guard let data = try? Data(contentsOf: splitURL) else { return nil }
+        return try? decoder.decode(HatiSplitCache.self, from: data)
+    }
+
+    static func saveSplitCache(_ cache: HatiSplitCache) {
+        _ = containerURL
+        if let data = try? encoder.encode(cache) {
+            try? data.write(to: splitURL, options: .atomic)
+        }
+    }
+
     static func clearOfflineData() {
         try? FileManager.default.removeItem(at: cacheURL)
         try? FileManager.default.removeItem(at: pendingURL)
+        try? FileManager.default.removeItem(at: splitURL)
     }
 
     /// Filesystem path of the cached records file (for diagnostics).
