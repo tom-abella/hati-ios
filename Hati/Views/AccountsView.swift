@@ -74,12 +74,38 @@ struct AccountsSection: View {
                     HatiPanel("BALANCES", "\(model.activeAccounts.count) account\(model.activeAccounts.count == 1 ? "" : "s")") {
                         VStack(spacing: 0) {
                             ForEach(Array(model.activeAccounts.enumerated()), id: \.element.id) { index, account in
-                                accountRow(account)
+                                HatiSwipeRow(
+                                    actions: [
+                                        HatiSwipeAction(title: "Edit", icon: "pencil", color: HatiFormat.green) {
+                                            editAccount = account
+                                        },
+                                        HatiSwipeAction(
+                                            title: "Remove",
+                                            icon: "trash",
+                                            color: Color(red: 0xa1 / 255.0, green: 0x40 / 255.0, blue: 0x36 / 255.0)
+                                        ) {
+                                            confirm = ConfirmRequest(
+                                                title: "Remove \(account.name)?",
+                                                message: "Its transactions and transfers will be kept, but the account will no longer appear in your balances.",
+                                                actionTitle: "Remove",
+                                                action: { Task { await model.removeAccount(account) } }
+                                            )
+                                        },
+                                    ],
+                                    onTap: { editAccount = account }
+                                ) {
+                                    accountRow(account)
+                                        .padding(.vertical, 10)
+                                        .padding(.trailing, 2)
+                                }
                                 if index < model.activeAccounts.count - 1 {
                                     Divider().overlay(HatiFormat.line)
                                 }
                             }
                         }
+                        Text("Swipe left on an account for Edit / Remove, or tap it to edit its details.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(HatiFormat.muted)
                     }
                 }
 
@@ -131,31 +157,9 @@ struct AccountsSection: View {
                         .foregroundStyle(HatiFormat.muted)
                 }
                 Spacer(minLength: 6)
-                VStack(alignment: .trailing, spacing: 6) {
-                    Text(HatiFormat.money(balance))
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(balance < 0 ? Color(red: 0xa3 / 255.0, green: 0x4f / 255.0, blue: 0x4f / 255.0) : HatiFormat.deepInk)
-                    Menu {
-                        Button("Add money") { movement = AccountMovement(account: account, mode: .add) }
-                        Button("Withdraw") { movement = AccountMovement(account: account, mode: .withdraw) }
-                        Button("Transfer") { movement = AccountMovement(account: account, mode: .transfer) }
-                            .disabled(model.activeAccounts.count < 2)
-                        Button("Edit") { editAccount = account }
-                        Button("Remove", role: .destructive) {
-                            afterMenuDismiss {
-                                confirm = ConfirmRequest(
-                                    title: "Remove \(account.name)?",
-                                    message: "Its transactions and transfers will be kept, but the account will no longer appear in your balances.",
-                                    actionTitle: "Remove",
-                                    action: { Task { await model.removeAccount(account) } }
-                                )
-                            }
-                        }
-                    } label: {
-                        HatiMenuLabel()
-                    }
-                    .accessibilityLabel("Actions for \(account.name)")
-                }
+                Text(HatiFormat.money(balance))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(balance < 0 ? Color(red: 0xa3 / 255.0, green: 0x4f / 255.0, blue: 0x4f / 255.0) : HatiFormat.deepInk)
             }
             if target > 0 {
                 GeometryReader { geo in
@@ -169,8 +173,40 @@ struct AccountsSection: View {
                     .font(.system(size: 11))
                     .foregroundStyle(HatiFormat.muted)
             }
+            HStack(spacing: 8) {
+                accountActionButton(title: "Add money", icon: "plus") {
+                    movement = AccountMovement(account: account, mode: .add)
+                }
+                accountActionButton(title: "Withdraw", icon: "minus") {
+                    movement = AccountMovement(account: account, mode: .withdraw)
+                }
+                accountActionButton(title: "Transfer", icon: "arrow.left.arrow.right") {
+                    movement = AccountMovement(account: account, mode: .transfer)
+                }
+                .disabled(model.activeAccounts.count < 2)
+                .opacity(model.activeAccounts.count < 2 ? 0.45 : 1)
+            }
         }
-        .padding(.vertical, 10)
+    }
+
+    private func accountActionButton(title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 10, weight: .bold))
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(HatiFormat.green)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity)
+            .background(Color(red: 0xf2 / 255.0, green: 0xf5 / 255.0, blue: 0xf0 / 255.0))
+            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private func transferRow(_ transfer: TransferRow) -> some View {
