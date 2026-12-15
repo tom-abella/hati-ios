@@ -8,11 +8,12 @@
 alter table public.payment_reminders
   add column if not exists repeat_monthly boolean not null default false;
 
--- Existing table-level grants and RLS policies from
--- 20261111000004_payment_reminder_sync.sql already cover the new column for table owners
--- (the app PATCHes repeat_monthly directly through PostgREST as the signed-in user).
--- The existing save_payment_reminder_v3 RPC does not touch repeat_monthly, so the flag
--- is preserved when a reminder is saved, marked paid or undone.
+-- Migration 20261111000008 revoked INSERT/UPDATE on payment_reminders from authenticated
+-- so all writes go through save_payment_reminder_v3. Grant UPDATE on just the new flag;
+-- the existing RLS policy "Users can update their payment reminders" still restricts
+-- rows to the owner. save_payment_reminder_v3 does not touch repeat_monthly, so the
+-- flag is preserved when a reminder is saved, marked paid or undone.
+grant update (repeat_monthly) on public.payment_reminders to authenticated;
 --
 -- Optional: verify
 -- select id, title, due_date, repeat_monthly from public.payment_reminders order by due_date;

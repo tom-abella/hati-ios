@@ -31,9 +31,10 @@ account (email + password). No backend changes are needed.
   Local notifications: an Enable button requests permission and bills/reminders with a
   notify time are scheduled on-device (replaces the web app's web-push cron).
   Monthly reminders: toggle "Repeat every month" in the reminder editor — marking it paid
-  then advances the due date (same day, clamped), alert time and statement closing date
-  by one month and resets it to unpaid. Reminders are listed in groups: this month, next
-  month and later. The repeat flag is stored on-device (App Group); if you apply
+  shows "Undo payment"; when a new month starts (on the next refresh/open) it advances the
+  due date (same day, clamped), alert time and statement closing date to the new month and
+  resets to unpaid. Reminders are listed in groups: this month, next month and later. The
+  repeat flag is stored on-device (App Group); if you apply
   `sql/20261215000000_reminder_repeat_monthly.sql` in Supabase (adds `repeat_monthly`),
   the app detects the column automatically and stores the flag in Supabase too.
 - **Widget** (small + medium) — net this month, income/spent, accounts total, available

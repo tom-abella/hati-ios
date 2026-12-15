@@ -165,30 +165,35 @@ final class AppModel: ObservableObject {
     }
 
     func isMonthlyReminder(_ reminder: ReminderRow) -> Bool {
-        if let serverFlag = reminder.repeat_monthly { return serverFlag }
-        return reminderRepeats[reminder.id]?.monthly ?? false
+        // On-device choice (also the fallback when the repeat_monthly column isn't writable);
+        // otherwise use the value stored in Supabase.
+        if let local = reminderRepeats[reminder.id] { return local.monthly }
+        return reminder.repeat_monthly ?? false
     }
 
     private func setReminderRepeat(id: String, monthly: Bool, notifyTime: String) async {
+        let time = notifyTime.trimmingCharacters(in: .whitespacesAndNewlines)
         var repeats = reminderRepeats
-        if monthly {
-            let time = notifyTime.trimmingCharacters(in: .whitespacesAndNewlines)
-            repeats[id] = ReminderRepeat(monthly: true, notifyTime: time.isEmpty ? nil : time)
-        } else {
-            repeats[id] = nil
-        }
+        repeats[id] = ReminderRepeat(monthly: monthly, notifyTime: time.isEmpty ? nil : time)
         reminderRepeats = repeats
         HatiStore.saveReminderRepeats(repeats)
-        // When the repeat_monthly column exists (SQL update applied), store the flag in Supabase too.
+        // When the repeat_monthly column exists and is writable (SQL update applied), store it in Supabase too.
         if hasServerRepeatColumn {
             do {
                 try await apply { session in
                     try await self.api.setReminderRepeatMonthly(session: session, id: id, monthly: monthly)
                 }
             } catch {
-                self.error = friendly(error)
+                // Keep the on-device setting when the server update isn't available.
             }
         }
+    }
+
+    private func clearReminderRepeat(id: String) {
+        var repeats = reminderRepeats
+        repeats[id] = nil
+        reminderRepeats = repeats
+        HatiStore.saveReminderRepeats(repeats)
     }
 
     var categorySuggestions: [String] {
@@ -299,6 +304,13 @@ final class AppModel: ObservableObject {
             var (data, active) = try await api.loadAll(session: current)
             let posted = try await postDueIncomeIfNeeded(data: data, session: active)
             if posted {
+                let reloaded = try await api.loadAll(session: active)
+                data = reloaded.0
+                active = reloaded.1
+            }
+            let rolled = try await rolloverMonthlyReminders(session: active, list: data.reminders.filter { $0.deleted_at == nil }, month: HatiDate.monthKey())
+            active = rolled.0
+            if rolled.1 {
                 let reloaded = try await api.loadAll(session: active)
                 data = reloaded.0
                 active = reloaded.1
@@ -831,60 +843,6 @@ final class AppModel: ObservableObject {
         }
         let ids = newPaid ? primaryIds : []
         let dueDate = reminder.due_date ?? HatiDate.today()
-
-        if newPaid && isMonthlyReminder(reminder) {
-            // Monthly reminder: record the payment, then reset it for next month (due date,
-            // alert time and statement closing date advance by one month; paid goes back to false).
-            let paidVersion = HatiUUID.random()
-            let nextDue = HatiDate.addMonths(dueDate, 1)
-            let nextStatement: String? = {
-                guard let statement, !statement.isEmpty else { return statement }
-                return HatiDate.addMonths(statement, 1)
-            }()
-            let notifyTime = reminderRepeats[reminder.id]?.notifyTime
-                ?? HatiDate.parseISO(reminder.send_at).map { HatiDate.manilaTime24($0) }
-                ?? ""
-            let nextSendAt: String? = notifyTime.isEmpty
-                ? nil
-                : HatiDate.manilaDateTime(date: nextDue, time: notifyTime).map { HatiDate.isoString($0) }
-            try await apply { session in
-                var active = try await self.api.saveReminder(
-                    session: session,
-                    id: reminder.id,
-                    title: reminder.title,
-                    dueDate: dueDate,
-                    paid: true,
-                    cardId: cardId,
-                    amount: reminder.amount ?? 0,
-                    sendAt: reminder.send_at,
-                    version: paidVersion,
-                    previousVersion: previousVersion,
-                    deleted: false,
-                    statementDate: statement,
-                    primaryIds: ids,
-                    supplementaryIds: []
-                )
-                active = try await self.api.saveReminder(
-                    session: active,
-                    id: reminder.id,
-                    title: reminder.title,
-                    dueDate: nextDue,
-                    paid: false,
-                    cardId: cardId,
-                    amount: reminder.amount ?? 0,
-                    sendAt: nextSendAt,
-                    version: HatiUUID.random(),
-                    previousVersion: paidVersion,
-                    deleted: false,
-                    statementDate: nextStatement,
-                    primaryIds: [],
-                    supplementaryIds: []
-                )
-                return active
-            }
-            return
-        }
-
         let newVersion = HatiUUID.random()
         try await apply { session in
             try await self.api.saveReminder(
@@ -903,6 +861,69 @@ final class AppModel: ObservableObject {
                 primaryIds: ids,
                 supplementaryIds: []
             )
+        }
+    }
+
+    /// Paid monthly reminders whose due month is before `month` move to that month's occurrence
+    /// (unpaid), keeping the day of month (clamped), alert time and statement closing date.
+    private func rolloverMonthlyReminders(session: HatiSession, list: [ReminderRow], month: String) async throws -> (HatiSession, Bool) {
+        var active = session
+        var advanced = false
+        for reminder in list where reminder.paid && isMonthlyReminder(reminder) {
+            let dueDate = reminder.due_date ?? HatiDate.today()
+            let dueMonth = String(dueDate.prefix(7))
+            guard dueMonth < month else { continue }
+            let from = HatiDate.yearMonth(dueMonth)
+            let to = HatiDate.yearMonth(month)
+            let diff = max(1, (to.year - from.year) * 12 + (to.month - from.month))
+            let nextDue = HatiDate.addMonths(dueDate, diff)
+            let nextStatement: String? = {
+                guard let statement = reminder.statement_closing_date, !statement.isEmpty else { return reminder.statement_closing_date }
+                return HatiDate.addMonths(statement, diff)
+            }()
+            let notify = reminderRepeats[reminder.id]?.notifyTime
+                ?? HatiDate.parseISO(reminder.send_at).map { HatiDate.manilaTime24($0) }
+                ?? ""
+            let nextSendAt: String? = notify.isEmpty
+                ? nil
+                : HatiDate.manilaDateTime(date: nextDue, time: notify).map { HatiDate.isoString($0) }
+            active = try await api.saveReminder(
+                session: active,
+                id: reminder.id,
+                title: reminder.title,
+                dueDate: nextDue,
+                paid: false,
+                cardId: reminder.card_id ?? "",
+                amount: reminder.amount ?? 0,
+                sendAt: nextSendAt,
+                version: HatiUUID.random(),
+                previousVersion: reminder.version,
+                deleted: false,
+                statementDate: nextStatement,
+                primaryIds: [],
+                supplementaryIds: []
+            )
+            advanced = true
+        }
+        return (active, advanced)
+    }
+
+    /// Refreshes paid monthly reminders for a given month (defaults to the current month).
+    /// Returns true when at least one reminder was rolled over to a new month.
+    @discardableResult
+    func refreshMonthlyReminders(month: String = HatiDate.monthKey()) async -> Bool {
+        guard let current = latestSession() else { return false }
+        do {
+            let (active, advanced) = try await rolloverMonthlyReminders(session: current, list: reminders, month: month)
+            if advanced {
+                session = active
+                HatiStore.save(session: active)
+                await refresh()
+            }
+            return advanced
+        } catch {
+            self.error = friendly(error)
+            return false
         }
     }
 
@@ -927,6 +948,7 @@ final class AppModel: ObservableObject {
                 )
             }
             await setReminderRepeat(id: reminder.id, monthly: false, notifyTime: "")
+            clearReminderRepeat(id: reminder.id)
         } catch {
             self.error = friendly(error)
         }
