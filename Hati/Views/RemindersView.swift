@@ -244,9 +244,6 @@ struct RemindersSection: View {
                 ) {
                     markPaid(reminder)
                 }
-                HatiActionChip(title: "Edit", icon: "pencil") {
-                    editReminder = reminder
-                }
             }
         }
     }

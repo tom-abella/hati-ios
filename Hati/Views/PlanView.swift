@@ -222,9 +222,6 @@ struct PlanSection: View {
                 HatiActionChip(title: "Skip", icon: "forward.end") {
                     Task { await model.skipPlan(plan) }
                 }
-                HatiActionChip(title: "Edit", icon: "pencil") {
-                    editPlan = plan
-                }
             }
         }
     }
