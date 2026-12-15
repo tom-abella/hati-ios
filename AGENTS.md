@@ -155,3 +155,72 @@ Follow repository-specific AGENTS.md files for project
 architecture, commands, conventions and requirements.
 Apply more specific project guidance where appropriate
 while preserving safety and explicit approval requirements.
+
+---
+
+# Hati iOS — Project Instructions
+
+## What this is
+
+Native SwiftUI companion app for the Hati budget web app (`~/Documents/GitHub/Hati`, Next.js PWA) plus a WidgetKit extension. It talks directly to the same Supabase project (PostgREST + `save_payment_reminder_v3` RPC) as the signed-in user — no custom backend. iOS 17+, iPhone only.
+
+- Bundle IDs: `com.abella-tl.hati` (app), `com.abella-tl.hati.widget` (extension)
+- App Group: `group.com.abella-tl.hati`; development team `5YX23S56TZ`
+- Xcode project is generated: edit `project.yml`, never `Hati.xcodeproj` by hand.
+
+## Layout
+
+- `Shared/` — compiled into BOTH targets: `HatiShared.swift` (session/snapshot models, `HatiStore`, offline cache + `PendingOp`, `HatiJSON`, `HatiLink`, formatting), `HatiAPI.swift` (Codable row structs, PostgREST client, `HatiBuilder.snapshot`), `HatiLogic.swift` (recurrence/plans, parity with web app), `HatiConfig.swift`, `HatiMark.swift` (logo).
+- `Hati/` — app target: `HatiApp.swift` (scenePhase refresh + `onOpenURL`), `AppModel.swift` (all state + mutations, offline queue, sync), `HatiIntents.swift` (App Intents / App Shortcuts), `Notifications.swift`, `Views/*`.
+- `HatiWidget/HatiWidget.swift` — provider + four widgets: `HatiSummaryWidget` (all six tabs), `HatiOverviewWidget`, `HatiDuesWidget`, `HatiTransactionsWidget` (all small/medium/large).
+- `Shared/HatiConfig.local.swift` — git-ignored real Supabase URL + publishable key. Never commit it; `Shared/HatiConfig.local.swift.example` is the tracked template.
+- `sql/20261215000000_reminder_repeat_monthly.sql` — idempotent migration for `repeat_monthly` + `grant update (repeat_monthly) … to authenticated`.
+- `screenshots/` — rendered widget previews.
+
+## Build, install, verify
+
+```sh
+cd ~/Documents/GitHub/hati-ios
+xcodegen generate        # after adding/removing files or project.yml edits
+
+# fast compile check
+xcodebuild -project Hati.xcodeproj -scheme Hati -destination 'platform=iOS Simulator,name=iPhone 17' \
+  -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
+
+# device build, install, launch (find your device id with `xcrun devicectl list devices`; unlock to launch)
+xcodebuild -project Hati.xcodeproj -scheme Hati -configuration Release -destination 'generic/platform=iOS' \
+  -derivedDataPath build/DerivedData -allowProvisioningUpdates build
+xcrun devicectl device install app --device <YOUR-IPHONE-UDID> build/DerivedData/Build/Products/Release-iphoneos/Hati.app
+xcrun devicectl device process launch --device <YOUR-IPHONE-UDID> com.abella-tl.hati
+```
+
+- The iOS Simulator may render black on some Intel Macs; verify UI by rendering widget views on macOS with `ImageRenderer` into `screenshots/`. Keep the preview harness in a scratch directory outside the repo: split `HatiWidget.swift` at `// MARK: - Widget configuration`, compile with `swiftc -target x86_64-apple-macos14.0` + the `Shared` files including `HatiConfig.local.swift`, render small/medium/large at 155×155, 329×155, 329×345 pt. `Link` draws as a yellow placeholder under ImageRenderer on macOS, so widget views guard `Link` with `#if canImport(UIKit)`.
+- Behavior tests: compile a small `@main` Swift harness against `Hati/AppModel.swift` + `Shared/*.swift` for macOS (`swiftc -parse-as-library -target x86_64-apple-macos14.0`), stub `HatiNotifications` and `HatiSection`, create a temporary confirmed user with the service-role admin API, run, then delete the user. Never print keys.
+- After a Release build, confirm App Intents registered: `strings …/Hati.app/Metadata.appintents/extract.actionsdata | grep Hati`.
+
+## Offline-first conventions (AppModel)
+
+- Every mutation: validate → update published arrays optimistically → `enqueue(kind:data:)` a `PendingOp` → `await commitChange()` (rebuild snapshot, save `HatiLocalCache`, call `refresh()`).
+- `refresh()`: reload pending ops from disk (picks up Shortcut-intent writes) → `syncPendingOps` (replay oldest-first; network error stops & keeps the rest; 4xx except 401/429 drops the op with a warning; `reminder.repeat` failures are silent) → `loadAll` → `postDueIncomeIfNeeded` → `rolloverMonthlyReminders` → `apply(data)` → save cache. Connectivity errors go to `showOfflineState()`.
+- Pending op kinds: `tx.create/update/delete`, `account.create/update`, `transfer.create/delete`, `card.create/update/delete`, `plan.create/update`, `reminder.save`, `reminder.repeat`; handled in `replay(_:session:)`. New API write methods take an explicit `id` so optimistic local rows and replayed ops match.
+- Never add a mutation that calls `HatiAPI` directly — it breaks offline support. Use the queue.
+- Reminders: repeat flag lives in `HatiStore.reminderRepeats` (plus `repeat_monthly` column when present; `hasServerRepeatColumn`). Monthly "Mark paid" → paid + due date +1 month (Undo restores via `previousDue`); `rolloverMonthlyReminders` resets paid monthly reminders to unpaid once their due month arrives, advancing due/send_at/statement. Every RPC carries `version` / `previousVersion` generated locally with `HatiUUID.random()`; keep the chain consistent when enqueueing multiple saves.
+- `HatiBuilder.snapshot(from:)` produces the snapshot cached for widgets; when adding a field to `HatiSnapshot` make it optional with a default so old cached snapshots still decode.
+
+## Widgets, deep links, intents
+
+- Deep links: `hati://tab/<overview|plan|accounts|transactions|cards|reminders>` (scheme registered in `project.yml` `CFBundleURLTypes`). `AppModel.open(_:)` sets `requestedTab`; `MainShell` consumes it.
+- Widgets use `HatiProvider` (reads snapshot; refreshes from Supabase every ~30 min, skipped while pending ops exist). Never add network writes in widget code.
+- App Intents live in the app target (`Hati/HatiIntents.swift`): `HatiRefreshIntent`, `HatiMarkReminderPaidIntent`, `HatiAddExpenseIntent` (Category pop-up via `HatiCategoryEntity`, "Paid with" account/card pop-up via `HatiPaymentSourceEntity`), `HatiOpenTabIntent`, plus `HatiAppShortcuts`. Intent `perform()` calls `HatiIntentRunner` (`@MainActor`) which creates a fresh `AppModel()` — relies on disk cache/pending queue, never on the UI instance.
+- Entity queries read `HatiStore.localCache()` first, then the snapshot.
+
+## UI conventions
+
+- Rows use `HatiSwipeRow` with `HatiSwipeAction` for Edit/Delete (66×52 pt buttons, gap before the slid row) + `HatiActionChip` for inline primary actions (Mark paid, Skip, Resume). Do not duplicate Edit: edit is swipe + tap-to-open only.
+- Confirmations: one centered alert per screen via `ConfirmRequest` + `.hatiConfirm`; never stack `confirmationDialog`s. `afterMenuDismiss` delays actions that follow a menu.
+- Colors/typography only via `HatiFormat` tokens; money via `HatiFormat.money`.
+
+## Security
+
+- No API keys, tokens, or Supabase URLs-with-secrets in the repo or its history. `Shared/HatiConfig.local.swift` is git-ignored and must never be staged. The publishable key is client-side; the service-role key is never used in app code.
+- The repo is public: check `git status` and `git diff` for secrets before every push.
