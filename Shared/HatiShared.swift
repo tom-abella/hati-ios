@@ -59,6 +59,14 @@ struct HatiSnapshot: Codable, Equatable {
     var topCategories: [CategorySnapshot]
     var recent: [TxSnapshot]
     var txCount: Int
+    var dueCount: Int? = nil
+    var nextBill: NextBillSnapshot? = nil
+}
+
+struct NextBillSnapshot: Codable, Equatable {
+    let name: String
+    let date: String
+    let amount: Int
 }
 
 // MARK: - Shared storage (App Group)

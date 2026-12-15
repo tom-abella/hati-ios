@@ -1,0 +1,150 @@
+import SwiftUI
+
+enum HatiSection: String, CaseIterable, Identifiable {
+    case overview = "Overview"
+    case plan = "Plan"
+    case accounts = "Accounts"
+    case transactions = "Transactions"
+    case cards = "Cards"
+    case reminders = "Reminders"
+
+    var id: String { rawValue }
+}
+
+struct MainShell: View {
+    @EnvironmentObject var model: AppModel
+    @State private var section: HatiSection = .overview
+    @State private var showSignOutConfirm = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 10)
+            sectionBar
+            switch section {
+            case .overview:
+                OverviewSection()
+            case .plan:
+                PlanSection()
+            case .accounts:
+                AccountsSection()
+            case .transactions:
+                TransactionsSection()
+            case .cards:
+                CardsSection()
+            case .reminders:
+                RemindersSection()
+            }
+        }
+        .background(HatiFormat.cream.ignoresSafeArea())
+        .confirmationDialog("Sign out of Hati?", isPresented: $showSignOutConfirm, titleVisibility: .visible) {
+            Button("Sign out", role: .destructive) { Task { await model.signOut() } }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 12) {
+            HatiLogoBadge(size: 42)
+            VStack(alignment: .leading, spacing: 2) {
+                Eyebrow("HATI BUDGET")
+                Text(headerTitle)
+                    .font(.system(size: 25, weight: .regular, design: .serif))
+                    .foregroundStyle(HatiFormat.deepInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            Spacer()
+            Button {
+                Task { await model.refresh() }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(HatiFormat.green)
+                    .frame(width: 40, height: 40)
+                    .background(Color.white)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(HatiFormat.line, lineWidth: 1))
+            }
+            .accessibilityLabel("Refresh")
+            Menu {
+                if let email = model.session?.email {
+                    Text(email)
+                }
+                Button {
+                    Task { await model.refresh() }
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                }
+                Button(role: .destructive) {
+                    showSignOutConfirm = true
+                } label: {
+                    Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(HatiFormat.green)
+                    .frame(width: 40, height: 40)
+                    .background(Color.white)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(HatiFormat.line, lineWidth: 1))
+            }
+            .accessibilityLabel("More")
+        }
+    }
+
+    private var headerTitle: String {
+        switch section {
+        case .overview, .transactions:
+            return HatiFormat.monthTitle(model.selectedMonth)
+        default:
+            return section.rawValue
+        }
+    }
+
+    private var sectionBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(HatiSection.allCases) { item in
+                    let selected = section == item
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.15)) { section = item }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(item.rawValue)
+                            if item == .reminders && model.dueReminderCount > 0 {
+                                countBadge(model.dueReminderCount)
+                            }
+                            if item == .plan && model.duePlanCount > 0 {
+                                countBadge(model.duePlanCount)
+                            }
+                        }
+                        .font(.system(size: 13, weight: selected ? .bold : .medium))
+                        .foregroundStyle(selected ? .white : HatiFormat.deepInk)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 9)
+                        .background(selected ? HatiFormat.green : Color.white)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(selected ? Color.clear : HatiFormat.line, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 6)
+        }
+    }
+
+    private func countBadge(_ count: Int) -> some View {
+        Text("\(count)")
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(HatiFormat.deepInk)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(HatiFormat.amber)
+            .clipShape(Capsule())
+    }
+}

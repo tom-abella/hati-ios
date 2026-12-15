@@ -6,35 +6,50 @@ WidgetKit extension that puts your monthly budget on the Home Screen (small and 
 It talks to the same Supabase project as the PWA, using the publishable key and your Hati
 account (email + password). No backend changes are needed.
 
-## What it does
+## Sections
 
-- Sign in / create account (Supabase auth, refresh tokens handled).
-- Overview: net this month, income, expenses, savings rate, accounts total, available
-  credit, top spending categories, account balances (with savings goal progress), card
-  balances and recent activity.
-- Transactions: full list, swipe to delete (tombstone via `deleted_at`), add new
-  income/expense with category, date, account or card, and note.
-- Pull to refresh; data is also refreshed on open.
-- Widget (small + medium): net this month, income/spent, accounts total, available credit,
-  top category, last update time. The widget refreshes its own timeline every ~30 minutes
-  by calling Supabase directly (refreshing the session if needed), so it stays current even
-  when the app is not opened.
+- **Overview** — month switcher; net after expenses, income, expenses, savings rate, in
+  accounts; cash-flow bar chart with 1 / 3 / 6 / 12 month range; where-it-goes category
+  bars; account balances; savings goals with progress; expandable monthly breakdown tables;
+  Export CSV (ShareLink).
+- **Plan** — recurring bills and salary plans: next-30-days forecast, add/edit/delete,
+  skip occurrence, pause/resume, Mark paid (records the expense with the same deterministic
+  occurrence ID as the web app and advances the next date), salary auto-post on or after
+  the cutoff date, optional local alert time for bills.
+- **Accounts** — total across accounts; add/edit/remove accounts (cash, e-wallet, bank,
+  savings with target); Add money / Withdraw (create income/expense transactions linked to
+  the account); Transfer between accounts; recent transfers with delete.
+- **Transactions** — list for the selected month, add new income/expense (account or credit
+  card funding), tap to edit (card purchases only allow category/note, as in the web app),
+  long-press to delete (tombstone), Export CSV.
+- **Cards** — add/edit/remove credit cards, estimated available credit per card (limit −
+  card expenses + paid reminders / statement allocations).
+- **Reminders** — payment reminders with due dates, optional credit-card amount and
+  statement closing date, optional notify time (Asia/Manila); Mark paid / Undo payment
+  (via `save_payment_reminder_v3` RPC with optimistic version checks); statement review
+  lets you pick which recorded purchases a card statement payment covers; delete.
+  Local notifications: an Enable button requests permission and bills/reminders with a
+  notify time are scheduled on-device (replaces the web app's web-push cron).
+- **Widget** (small + medium) — net this month, income/spent, accounts total, available
+  credit, next bill (or top category), due-reminder badge, updated time. Refreshes its own
+  timeline every ~30 minutes by calling Supabase directly and refreshes the session if needed.
 
-### Not implemented yet (web app parity gaps)
+### Not ported yet
 
-Accounts/cards/reminders/plans management screens, transfers, reports/charts, budgets,
-supplementary cards and statement allocations, offline queue, OCR image entry, push
-notifications. Deleting is the only edit operation in the native app.
+Supplementary-card invitations / shared-card balances, OCR image entry (Apple Pay / receipt
+screenshots), and scale-export of the full report CSV beyond the overview report.
 
 ## Layout
 
 - `project.yml` — XcodeGen spec (regenerate with `xcodegen generate`).
-- `Hati/` — app target (`HatiApp`, `AppModel`, `Views/`, assets, entitlements).
+- `Hati/` — app target: `HatiApp`, `AppModel` (all reads/writes), `Notifications`,
+  `Views/` (MainShell + one file per section + shared components), assets, entitlements.
 - `HatiWidget/` — widget extension (`HatiWidget.swift`).
-- `Shared/` — code compiled into both targets: API client, snapshot builder, app-group
-  store, formatting, logo mark, config.
-- `screenshots/` — widget mockups rendered from the real SwiftUI widget views
-  (`widget-small.png`, `widget-medium.png`, `widget-empty.png`).
+- `Shared/` — compiled into both targets: API client (`HatiAPI.swift`), snapshot builder,
+  app-group store, formatting, logo mark, date/recurrence/UUID helpers (`HatiLogic.swift`),
+  config.
+- `screenshots/` — widget mockups rendered from the real SwiftUI widget views via a macOS
+  `ImageRenderer` harness (`widget-small.png`, `widget-medium.png`, `widget-empty.png`).
 
 Signing: team `5YX23S56TZ`, bundle IDs `com.abella-tl.hati` / `com.abella-tl.hati.widget`,
 App Group `group.com.abella-tl.hati`. `Shared/HatiConfig.swift` holds the Supabase URL and
@@ -56,9 +71,13 @@ xcrun devicectl device process launch --device 00008110-0015450C1179A01E com.abe
 Debug builds accept `--demo` to show seeded preview data without signing in
 (`#if DEBUG` only).
 
+Integration checks for every write path (accounts, transfers, transaction edits, cards,
+plans, reminders RPC lifecycle) were run against the live Supabase project with a
+temporary user and all passed.
+
 ## Adding the widget on iPhone
 
-1. Open **Hati** and sign in with your Hati account (a first refresh writes the snapshot to
-   the shared App Group container).
+1. Open **Hati** and sign in with your Hati account.
 2. Long-press the Home Screen → **+** → search **Hati** → add the small or medium widget.
-3. Signing out of the app clears the cached snapshot and the widget shows "Sign in to Hati".
+3. Tap the **Enable** button in Reminders to turn on local alerts for reminders and bills.
+4. Signing out of the app clears the cached snapshot and the widget shows "Sign in to Hati".

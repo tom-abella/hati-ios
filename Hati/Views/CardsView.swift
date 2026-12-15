@@ -1,0 +1,216 @@
+import SwiftUI
+
+struct CardsSection: View {
+    @EnvironmentObject var model: AppModel
+    @State private var showAdd = false
+    @State private var editCard: CardRow?
+    @State private var pendingRemove: CardRow?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if let error = model.error {
+                    HatiErrorBanner(message: error)
+                }
+
+                HatiPanel("YOUR CREDIT", "Credit cards") {
+                    Text("Cards, recorded expenses and paid reminders stay in sync with your account. Available credit is estimated from recorded activity.")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(HatiFormat.muted)
+                        .lineSpacing(2)
+                    Button {
+                        showAdd = true
+                    } label: {
+                        HStack {
+                            Text("Add card")
+                                .font(.system(size: 14, weight: .bold))
+                            Spacer()
+                            Image(systemName: "plus").font(.system(size: 13, weight: .bold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 13)
+                        .background(HatiFormat.green)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if model.activeCards.isEmpty {
+                    HatiPanel(nil, nil) {
+                        VStack(spacing: 10) {
+                            Image(systemName: "creditcard")
+                                .font(.system(size: 28))
+                                .foregroundStyle(HatiFormat.sage)
+                            Text("No cards yet")
+                                .font(.system(size: 18, weight: .regular, design: .serif))
+                                .foregroundStyle(HatiFormat.deepInk)
+                            Text("Add a credit card to track available credit and pay statements.")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(HatiFormat.muted)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 22)
+                    }
+                } else {
+                    HatiPanel("BALANCES", "\(model.activeCards.count) card\(model.activeCards.count == 1 ? "" : "s")") {
+                        VStack(spacing: 0) {
+                            ForEach(Array(model.activeCards.enumerated()), id: \.element.id) { index, card in
+                                cardRow(card)
+                                if index < model.activeCards.count - 1 {
+                                    Divider().overlay(HatiFormat.line)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text("Supplementary cards and shared-card invitations are managed in the Hati web app.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(HatiFormat.muted)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 6)
+            .padding(.bottom, 40)
+        }
+        .refreshable { await model.refresh() }
+        .sheet(isPresented: $showAdd) {
+            CardEditorView(card: nil).environmentObject(model)
+        }
+        .sheet(item: $editCard) { card in
+            CardEditorView(card: card).environmentObject(model)
+        }
+        .confirmationDialog(
+            pendingRemove.map { "Remove \($0.name)? Existing transactions and reminders will be kept." } ?? "",
+            isPresented: Binding(get: { pendingRemove != nil }, set: { if !$0 { pendingRemove = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Remove card", role: .destructive) {
+                if let card = pendingRemove { Task { await model.removeCard(card) } }
+                pendingRemove = nil
+            }
+            Button("Cancel", role: .cancel) { pendingRemove = nil }
+        }
+    }
+
+    private func cardRow(_ card: CardRow) -> some View {
+        let available = model.availableCredit(card)
+        return HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(card.name)
+                    .font(.system(size: 14.5, weight: .medium))
+                    .foregroundStyle(HatiFormat.deepInk)
+                Text("Credit limit \(HatiFormat.money(card.credit_limit))")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(HatiFormat.muted)
+            }
+            Spacer(minLength: 6)
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(HatiFormat.money(available))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(available < 0 ? Color(red: 0xa3 / 255.0, green: 0x4f / 255.0, blue: 0x4f / 255.0) : HatiFormat.green)
+                Text("Estimated available credit")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(HatiFormat.muted)
+                Menu {
+                    Button("Edit") { editCard = card }
+                    Button("Remove", role: .destructive) { pendingRemove = card }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("Actions")
+                        Image(systemName: "ellipsis")
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(HatiFormat.green)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color(red: 0xf2 / 255.0, green: 0xf5 / 255.0, blue: 0xf0 / 255.0))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+            }
+        }
+        .padding(.vertical, 12)
+    }
+}
+
+struct CardEditorView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let card: CardRow?
+
+    @State private var name = ""
+    @State private var limitText = ""
+    @State private var saving = false
+    @State private var errorText: String?
+    @State private var loaded = false
+
+    private var isEditing: Bool { card != nil }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Card") {
+                    TextField("Card name (e.g. Visa)", text: $name)
+                    HStack(spacing: 6) {
+                        Text("₱").foregroundStyle(HatiFormat.muted)
+                        TextField("Credit limit (PHP)", text: $limitText).keyboardType(.decimalPad)
+                    }
+                }
+                if let errorText {
+                    Section { HatiErrorText(message: errorText) }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(HatiFormat.cream)
+            .navigationTitle(isEditing ? "Edit card" : "Add card")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .foregroundStyle(HatiFormat.green)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        Task { await save() }
+                    } label: {
+                        if saving {
+                            ProgressView()
+                        } else {
+                            Text("Save").bold().foregroundStyle(HatiFormat.green)
+                        }
+                    }
+                    .disabled(saving)
+                }
+            }
+            .onAppear {
+                guard !loaded else { return }
+                loaded = true
+                if let card {
+                    name = card.name
+                    limitText = pesoInput(card.credit_limit)
+                }
+            }
+        }
+    }
+
+    private func save() async {
+        errorText = nil
+        guard let limit = parsePesoAmount(limitText) else {
+            errorText = "Enter a credit limit greater than zero."
+            return
+        }
+        saving = true
+        defer { saving = false }
+        do {
+            if let card {
+                try await model.updateCard(card, name: name, limit: limit)
+            } else {
+                try await model.addCard(name: name, limit: limit)
+            }
+            dismiss()
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+}

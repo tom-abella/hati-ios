@@ -53,6 +53,8 @@ struct ReminderRow: Decodable, Identifiable, Equatable {
     let paid: Bool
     let card_id: String?
     let amount: Int?
+    let send_at: String?
+    let version: String?
     let deleted_at: String?
     let statement_closing_date: String?
 }
@@ -63,6 +65,27 @@ struct AllocationRow: Decodable, Equatable {
     let amount: Int
 }
 
+struct PlanRow: Decodable, Identifiable, Equatable {
+    let id: String
+    let kind: String
+    let name: String
+    let amount: Int
+    let category: String
+    let account_id: String?
+    let card_id: String?
+    let frequency: String
+    let day_one: Int
+    let day_two: Int
+    let weekday: Int?
+    let start_date: String
+    let end_date: String?
+    let next_date: String
+    let send_time: String?
+    let auto_post: Bool
+    let paused: Bool
+    let deleted_at: String?
+}
+
 struct HatiData {
     let transactions: [TxRow]
     let accounts: [AccountRow]
@@ -70,6 +93,7 @@ struct HatiData {
     let cards: [CardRow]
     let reminders: [ReminderRow]
     let allocations: [AllocationRow]
+    let plans: [PlanRow]
 }
 
 // MARK: - API
@@ -136,6 +160,29 @@ struct HatiAPI {
         return fallback
     }
 
+    private func write(
+        path: String,
+        query: String = "",
+        method: String = "POST",
+        payload: [String: Any],
+        token: String,
+        fallback: String,
+        prefer: String = "return=minimal"
+    ) async throws {
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        let (data, http) = try await send(
+            path: path,
+            query: query,
+            method: method,
+            body: body,
+            bearer: token,
+            extraHeaders: ["Prefer": prefer]
+        )
+        guard (200...299).contains(http.statusCode) else {
+            throw HatiAPIError(message: errorMessage(from: data, fallback: fallback))
+        }
+    }
+
     // MARK: Auth
 
     private func decodeSession(_ data: Data, fallbackEmail: String) throws -> HatiSession {
@@ -198,7 +245,7 @@ struct HatiAPI {
         let _ = try? await send(path: "auth/v1/logout", method: "POST", bearer: session.accessToken)
     }
 
-    // MARK: Data
+    // MARK: Reads
 
     private func getRows<T: Decodable>(_ path: String, query: String, token: String) async throws -> [T] {
         let (data, http) = try await send(path: path, query: query, bearer: token)
@@ -238,12 +285,17 @@ struct HatiAPI {
         )
         async let reminders: [ReminderRow] = getRows(
             "rest/v1/payment_reminders",
-            query: "select=id,title,due_date,paid,card_id,amount,deleted_at,statement_closing_date&deleted_at=is.null&order=due_date.asc&limit=500",
+            query: "select=id,title,due_date,paid,card_id,amount,send_at,version,deleted_at,statement_closing_date&deleted_at=is.null&order=due_date.asc&limit=500",
             token: token
         )
         async let allocations: [AllocationRow] = getRows(
             "rest/v1/primary_statement_allocations",
             query: "select=reminder_id,transaction_id,amount&limit=2000",
+            token: token
+        )
+        async let plans: [PlanRow] = getRows(
+            "rest/v1/recurring_plans",
+            query: "select=id,kind,name,amount,category,account_id,card_id,frequency,day_one,day_two,weekday,start_date,end_date,next_date,send_time,auto_post,paused,deleted_at&deleted_at=is.null&order=next_date.asc&limit=500",
             token: token
         )
 
@@ -253,15 +305,17 @@ struct HatiAPI {
             transfers: (try? await transfers) ?? [],
             cards: (try? await cards) ?? [],
             reminders: (try? await reminders) ?? [],
-            allocations: (try? await allocations) ?? []
+            allocations: (try? await allocations) ?? [],
+            plans: (try? await plans) ?? []
         )
         return (data, active)
     }
 
-    // MARK: Writes
+    // MARK: Transactions
 
-    func addTransaction(
+    func createTransaction(
         session: HatiSession,
+        id: String,
         type: String,
         amountCentavos: Int,
         category: String,
@@ -269,11 +323,12 @@ struct HatiAPI {
         accountName: String,
         accountId: String?,
         cardId: String,
-        note: String
+        note: String,
+        ignoreDuplicates: Bool = false
     ) async throws -> HatiSession {
         let active = try await validSession(session)
         var payload: [String: Any] = [
-            "id": UUID().uuidString.lowercased(),
+            "id": id,
             "type": type,
             "amount": amountCentavos,
             "category": category,
@@ -283,35 +338,169 @@ struct HatiAPI {
             "card_id": cardId,
         ]
         payload["account_id"] = accountId ?? NSNull()
-        let body = try JSONSerialization.data(withJSONObject: payload)
-        let (data, http) = try await send(
+        try await write(
             path: "rest/v1/transactions",
-            method: "POST",
-            body: body,
-            bearer: active.accessToken,
-            extraHeaders: ["Prefer": "return=minimal"]
+            payload: payload,
+            token: active.accessToken,
+            fallback: "Could not save the transaction.",
+            prefer: ignoreDuplicates ? "return=minimal,resolution=ignore-duplicates" : "return=minimal"
         )
-        guard (200...299).contains(http.statusCode) else {
-            throw HatiAPIError(message: errorMessage(from: data, fallback: "Could not save the transaction."))
-        }
+        return active
+    }
+
+    func updateTransaction(session: HatiSession, id: String, changes: [String: Any]) async throws -> HatiSession {
+        let active = try await validSession(session)
+        try await write(
+            path: "rest/v1/transactions",
+            query: "id=eq.\(id)",
+            method: "PATCH",
+            payload: changes,
+            token: active.accessToken,
+            fallback: "Could not update the transaction."
+        )
         return active
     }
 
     func deleteTransaction(session: HatiSession, id: String) async throws -> HatiSession {
         let active = try await validSession(session)
-        let stamp = ISO8601DateFormatter().string(from: Date())
-        let body = try JSONSerialization.data(withJSONObject: ["deleted_at": stamp])
-        let (data, http) = try await send(
+        try await write(
             path: "rest/v1/transactions",
             query: "id=eq.\(id)",
             method: "PATCH",
-            body: body,
-            bearer: active.accessToken,
-            extraHeaders: ["Prefer": "return=minimal"]
+            payload: ["deleted_at": HatiDate.isoString(Date())],
+            token: active.accessToken,
+            fallback: "Could not delete the transaction."
         )
-        guard (200...299).contains(http.statusCode) else {
-            throw HatiAPIError(message: errorMessage(from: data, fallback: "Could not delete the transaction."))
-        }
+        return active
+    }
+
+    // MARK: Accounts & transfers
+
+    func createAccount(session: HatiSession, name: String, type: String, openingBalance: Int, target: Int?) async throws -> HatiSession {
+        let active = try await validSession(session)
+        var payload: [String: Any] = [
+            "id": HatiUUID.random(),
+            "name": name,
+            "type": type,
+            "opening_balance": openingBalance,
+        ]
+        payload["target_amount"] = target ?? NSNull()
+        try await write(path: "rest/v1/accounts", payload: payload, token: active.accessToken, fallback: "Could not save this account.")
+        return active
+    }
+
+    func updateAccount(session: HatiSession, id: String, name: String, type: String, openingBalance: Int, target: Int?, deletedAt: String?) async throws -> HatiSession {
+        let active = try await validSession(session)
+        var payload: [String: Any] = [
+            "name": name,
+            "type": type,
+            "opening_balance": openingBalance,
+        ]
+        payload["target_amount"] = target ?? NSNull()
+        payload["deleted_at"] = deletedAt ?? NSNull()
+        try await write(path: "rest/v1/accounts", query: "id=eq.\(id)", method: "PATCH", payload: payload, token: active.accessToken, fallback: "Could not update this account.")
+        return active
+    }
+
+    func createTransfer(session: HatiSession, from: String, to: String, amount: Int, date: String, note: String) async throws -> HatiSession {
+        let active = try await validSession(session)
+        let payload: [String: Any] = [
+            "id": HatiUUID.random(),
+            "from_account_id": from,
+            "to_account_id": to,
+            "amount": amount,
+            "date": date,
+            "note": note,
+        ]
+        try await write(path: "rest/v1/transfers", payload: payload, token: active.accessToken, fallback: "Could not save this transfer.")
+        return active
+    }
+
+    func deleteTransfer(session: HatiSession, id: String) async throws -> HatiSession {
+        let active = try await validSession(session)
+        try await write(
+            path: "rest/v1/transfers",
+            query: "id=eq.\(id)",
+            method: "PATCH",
+            payload: ["deleted_at": HatiDate.isoString(Date())],
+            token: active.accessToken,
+            fallback: "Could not delete this transfer."
+        )
+        return active
+    }
+
+    // MARK: Cards
+
+    func createCard(session: HatiSession, name: String, limit: Int) async throws -> HatiSession {
+        let active = try await validSession(session)
+        let payload: [String: Any] = ["id": HatiUUID.random(), "name": name, "credit_limit": limit]
+        try await write(path: "rest/v1/cards", payload: payload, token: active.accessToken, fallback: "Could not save this card.")
+        return active
+    }
+
+    func updateCard(session: HatiSession, id: String, name: String, limit: Int) async throws -> HatiSession {
+        let active = try await validSession(session)
+        try await write(path: "rest/v1/cards", query: "id=eq.\(id)", method: "PATCH", payload: ["name": name, "credit_limit": limit], token: active.accessToken, fallback: "Could not update this card.")
+        return active
+    }
+
+    func deleteCard(session: HatiSession, id: String) async throws -> HatiSession {
+        let active = try await validSession(session)
+        try await write(path: "rest/v1/cards", query: "id=eq.\(id)", method: "PATCH", payload: ["deleted_at": HatiDate.isoString(Date())], token: active.accessToken, fallback: "Could not remove this card.")
+        return active
+    }
+
+    // MARK: Recurring plans
+
+    func createPlan(session: HatiSession, payload: [String: Any]) async throws -> HatiSession {
+        let active = try await validSession(session)
+        var body = payload
+        body["id"] = HatiUUID.random()
+        try await write(path: "rest/v1/recurring_plans", payload: body, token: active.accessToken, fallback: "Could not save this plan.")
+        return active
+    }
+
+    func updatePlan(session: HatiSession, id: String, changes: [String: Any]) async throws -> HatiSession {
+        let active = try await validSession(session)
+        try await write(path: "rest/v1/recurring_plans", query: "id=eq.\(id)", method: "PATCH", payload: changes, token: active.accessToken, fallback: "Could not update this plan.")
+        return active
+    }
+
+    // MARK: Payment reminders (RPC)
+
+    func saveReminder(
+        session: HatiSession,
+        id: String,
+        title: String,
+        dueDate: String,
+        paid: Bool,
+        cardId: String,
+        amount: Int,
+        sendAt: String?,
+        version: String,
+        previousVersion: String?,
+        deleted: Bool,
+        statementDate: String?,
+        primaryIds: [String],
+        supplementaryIds: [String]
+    ) async throws -> HatiSession {
+        let active = try await validSession(session)
+        var payload: [String: Any] = [
+            "p_id": id,
+            "p_title": title,
+            "p_due_date": dueDate,
+            "p_paid": paid,
+            "p_card_id": cardId,
+            "p_amount": amount,
+            "p_version": version,
+            "p_deleted": deleted,
+            "p_primary_ids": primaryIds,
+            "p_supplementary_ids": supplementaryIds,
+        ]
+        payload["p_send_at"] = sendAt ?? NSNull()
+        payload["p_previous_version"] = previousVersion ?? NSNull()
+        payload["p_statement_closing_date"] = statementDate ?? NSNull()
+        try await write(path: "rest/v1/rpc/save_payment_reminder_v3", payload: payload, token: active.accessToken, fallback: "Could not save this reminder.")
         return active
     }
 }
@@ -320,7 +509,8 @@ struct HatiAPI {
 
 enum HatiBuilder {
     static func snapshot(from data: HatiData, now: Date = Date()) -> HatiSnapshot {
-        let month = HatiFormat.monthKey(now)
+        let month = HatiDate.monthKey(now)
+        let today = HatiDate.today()
         let live = data.transactions.filter { $0.deleted_at == nil }
         let monthTx = live.filter { $0.date.hasPrefix(month) }
 
@@ -389,6 +579,13 @@ enum HatiBuilder {
             )
         }
 
+        let dueCount = reminders.filter { !$0.paid && ($0.due_date ?? "") <= today }.count
+        let nextBillPlan = data.plans
+            .filter { $0.deleted_at == nil && $0.kind == "bill" && !$0.paused }
+            .sorted { $0.next_date < $1.next_date }
+            .first
+        let nextBill = nextBillPlan.map { NextBillSnapshot(name: $0.name, date: $0.next_date, amount: $0.amount) }
+
         return HatiSnapshot(
             generatedAt: now,
             month: month,
@@ -402,7 +599,9 @@ enum HatiBuilder {
             cards: cards,
             topCategories: top,
             recent: Array(recent),
-            txCount: live.count
+            txCount: live.count,
+            dueCount: dueCount,
+            nextBill: nextBill
         )
     }
 }
@@ -431,6 +630,8 @@ extension HatiSnapshot {
             TxSnapshot(id: "t1", type: "expense", amount: 38500, category: "Dining", date: "2026-12-14", account: "", note: "Lunch", cardId: "c1"),
             TxSnapshot(id: "t2", type: "income", amount: 4200000, category: "Salary", date: "2026-12-15", account: "Maya", note: "Cutoff", cardId: ""),
         ],
-        txCount: 128
+        txCount: 128,
+        dueCount: 2,
+        nextBill: NextBillSnapshot(name: "Internet", date: "2026-12-20", amount: 199900)
     )
 }

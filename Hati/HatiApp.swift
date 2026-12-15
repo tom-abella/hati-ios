@@ -19,22 +19,11 @@ struct RootView: View {
     var body: some View {
         Group {
             if model.session != nil || model.isDemo {
-                MainTabs()
+                MainShell()
             } else {
                 SignInView()
             }
         }
         .tint(HatiFormat.green)
-    }
-}
-
-struct MainTabs: View {
-    var body: some View {
-        TabView {
-            OverviewView()
-                .tabItem { Label("Overview", systemImage: "chart.pie.fill") }
-            TransactionsView()
-                .tabItem { Label("Transactions", systemImage: "list.bullet") }
-        }
     }
 }

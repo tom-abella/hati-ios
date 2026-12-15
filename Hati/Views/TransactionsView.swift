@@ -1,96 +1,133 @@
 import SwiftUI
 
-struct TransactionsView: View {
+struct TransactionsSection: View {
     @EnvironmentObject var model: AppModel
     @State private var showAdd = false
-    @State private var showSignOutConfirm = false
+    @State private var editingTx: TxRow?
+
+    private var monthTx: [TxRow] { model.transactions(forMonth: model.selectedMonth) }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                HatiFormat.cream.ignoresSafeArea()
-                if model.transactions.isEmpty {
-                    VStack(spacing: 12) {
-                        Image(systemName: "list.bullet.rectangle")
-                            .font(.system(size: 34))
-                            .foregroundStyle(HatiFormat.sage)
-                        Text(model.isLoading ? "Loading transactions…" : "No transactions yet")
-                            .font(.system(size: 20, weight: .regular, design: .serif))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if let error = model.error {
+                    HatiErrorBanner(message: error)
+                }
+
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Eyebrow("YOUR ACTIVITY")
+                        Text("Transactions")
+                            .font(.system(size: 19, weight: .regular, design: .serif))
                             .foregroundStyle(HatiFormat.deepInk)
-                        if !model.isLoading {
-                            Text("Tap + to record your first income or expense.")
-                                .font(.system(size: 13))
-                                .foregroundStyle(HatiFormat.muted)
-                        }
-                        if let error = model.error {
-                            Text(error)
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(Color(red: 0xa1 / 255.0, green: 0x40 / 255.0, blue: 0x36 / 255.0))
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 28)
-                        }
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 90)
-                } else {
-                    List {
-                        if let error = model.error {
-                            Text(error)
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(Color(red: 0xa1 / 255.0, green: 0x40 / 255.0, blue: 0x36 / 255.0))
-                                .listRowBackground(Color(red: 0xff / 255.0, green: 0xf5 / 255.0, blue: 0xde / 255.0))
-                        }
-                        ForEach(model.transactions) { tx in
-                            TransactionRow(tx: tx)
-                                .listRowBackground(Color.white)
-                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                    Button(role: .destructive) {
-                                        Task { await model.deleteTransaction(tx) }
-                                    } label: {
-                                        Label("Delete", systemImage: "trash")
-                                    }
-                                }
-                        }
-                    }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
-                    .refreshable { await model.refresh() }
+                    Spacer()
+                    MonthStepper()
                 }
-            }
-            .navigationTitle("Transactions")
-            .toolbarBackground(HatiFormat.cream, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showSignOutConfirm = true
-                    } label: {
-                        Image(systemName: "person.crop.circle")
-                            .foregroundStyle(HatiFormat.green)
-                    }
-                    .accessibilityLabel("Account")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
+
+                HStack(spacing: 10) {
                     Button {
                         showAdd = true
                     } label: {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.system(size: 24))
-                            .foregroundStyle(HatiFormat.green)
+                        HStack {
+                            Text("Add transaction")
+                                .font(.system(size: 14, weight: .bold))
+                            Spacer()
+                            Image(systemName: "plus")
+                                .font(.system(size: 13, weight: .bold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 13)
+                        .background(HatiFormat.green)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
-                    .accessibilityLabel("Add transaction")
+                    .buttonStyle(.plain)
+
+                    ShareLink(item: transactionsCsv(), preview: SharePreview("Hati transactions CSV")) {
+                        Text("Export CSV")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(HatiFormat.green)
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 11)
+                            .background(Color.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(HatiFormat.line, lineWidth: 1))
+                    }
+                }
+
+                if monthTx.isEmpty {
+                    HatiPanel(nil, nil) {
+                        VStack(spacing: 10) {
+                            Image(systemName: "list.bullet.rectangle")
+                                .font(.system(size: 28))
+                                .foregroundStyle(HatiFormat.sage)
+                            Text(model.isLoading ? "Loading transactions…" : "Nothing here yet")
+                                .font(.system(size: 18, weight: .regular, design: .serif))
+                                .foregroundStyle(HatiFormat.deepInk)
+                            if !model.isLoading {
+                                Text("Your transactions for this month will show up here.")
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(HatiFormat.muted)
+                                    .multilineTextAlignment(.center)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 26)
+                    }
+                } else {
+                    HatiPanel("THIS MONTH", "\(monthTx.count) transaction\(monthTx.count == 1 ? "" : "s")") {
+                        VStack(spacing: 0) {
+                            ForEach(Array(monthTx.enumerated()), id: \.element.id) { index, tx in
+                                TransactionRow(tx: tx)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { editingTx = tx }
+                                    .swipeActionsRow {
+                                        Task { await model.deleteTransaction(tx) }
+                                    }
+                                if index < monthTx.count - 1 {
+                                    Divider().overlay(HatiFormat.line)
+                                }
+                            }
+                        }
+                    }
+                    Text("Tap a transaction to edit it. Long-press to delete.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(HatiFormat.muted)
                 }
             }
-            .sheet(isPresented: $showAdd) {
-                AddTransactionView()
-                    .environmentObject(model)
-            }
-            .task {
-                if !model.didLoad { await model.refresh() }
-            }
-            .confirmationDialog("Sign out of Hati?", isPresented: $showSignOutConfirm, titleVisibility: .visible) {
-                Button("Sign out", role: .destructive) { Task { await model.signOut() } }
-                Button("Cancel", role: .cancel) {}
+            .padding(.horizontal, 20)
+            .padding(.top, 6)
+            .padding(.bottom, 40)
+        }
+        .refreshable { await model.refresh() }
+        .sheet(isPresented: $showAdd) {
+            AddTransactionView().environmentObject(model)
+        }
+        .sheet(item: $editingTx) { tx in
+            EditTransactionView(tx: tx).environmentObject(model)
+        }
+    }
+
+    private func transactionsCsv() -> String {
+        var rows = ["Date,Type,Category,Amount (PHP),Account,Card,Note"]
+        for tx in monthTx {
+            let accountName = tx.account ?? ""
+            let card = tx.card_id.flatMap { id in model.cards.first { $0.id == id }?.name } ?? ""
+            let note = tx.note ?? ""
+            let fields = [tx.date, tx.type, tx.category, String(format: "%.2f", Double(tx.amount) / 100), accountName, card, note]
+            rows.append(fields.map { "\"\($0.replacingOccurrences(of: "\"", with: "\"\""))\"" }.joined(separator: ","))
+        }
+        return rows.joined(separator: "\r\n")
+    }
+}
+
+extension View {
+    /// Small helper so rows can offer a delete action without a List.
+    func swipeActionsRow(_ delete: @escaping () -> Void) -> some View {
+        self.contextMenu {
+            Button(role: .destructive, action: delete) {
+                Label("Delete", systemImage: "trash")
             }
         }
     }
@@ -133,5 +170,308 @@ struct TransactionRow: View {
         if let account = tx.account, !account.isEmpty { parts.append(account) }
         if let note = tx.note, !note.isEmpty { parts.append(note) }
         return parts.joined(separator: " · ")
+    }
+}
+
+// MARK: - Add transaction
+
+struct AddTransactionView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var type = "expense"
+    @State private var funding = "account"
+    @State private var amountText = ""
+    @State private var category = ""
+    @State private var date = Date()
+    @State private var accountId = ""
+    @State private var cardId = ""
+    @State private var note = ""
+    @State private var saving = false
+    @State private var errorText: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Type", selection: $type) {
+                        Text("Expense").tag("expense")
+                        Text("Income").tag("income")
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: type) { _, newValue in
+                        if newValue == "income" { funding = "account" }
+                    }
+
+                    HStack(spacing: 6) {
+                        Text("₱")
+                            .font(.system(size: 26, weight: .regular, design: .serif))
+                            .foregroundStyle(HatiFormat.muted)
+                        TextField("0.00", text: $amountText)
+                            .keyboardType(.decimalPad)
+                            .font(.system(size: 28, weight: .regular, design: .serif))
+                            .foregroundStyle(HatiFormat.deepInk)
+                    }
+
+                    TextField("Category", text: $category)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(model.categorySuggestions.prefix(10), id: \.self) { item in
+                                ChipButton(title: item, selected: category.lowercased() == item.lowercased()) {
+                                    category = item
+                                }
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 0))
+
+                    DatePicker("Date", selection: $date, displayedComponents: .date)
+                }
+
+                Section("Paid with") {
+                    Picker("Funding", selection: $funding) {
+                        Text("Account").tag("account")
+                        if type == "expense" { Text("Credit card").tag("card") }
+                    }
+                    .pickerStyle(.segmented)
+
+                    if funding == "account" {
+                        Picker("Account", selection: $accountId) {
+                            Text("Choose an account").tag("")
+                            ForEach(model.activeAccounts) { account in
+                                Text(account.name).tag(account.id)
+                            }
+                        }
+                    } else {
+                        Picker("Credit card", selection: $cardId) {
+                            Text("Choose a credit card").tag("")
+                            ForEach(model.activeCards) { card in
+                                Text(card.name).tag(card.id)
+                            }
+                        }
+                    }
+                    TextField("Note (optional)", text: $note)
+                }
+
+                if model.activeAccounts.isEmpty {
+                    Section {
+                        Text("No accounts yet. Add one under Accounts first.")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(HatiFormat.muted)
+                    }
+                }
+
+                if let errorText {
+                    Section { HatiErrorText(message: errorText) }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(HatiFormat.cream)
+            .navigationTitle("Add transaction")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .foregroundStyle(HatiFormat.green)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        Task { await save() }
+                    } label: {
+                        if saving {
+                            ProgressView()
+                        } else {
+                            Text("Add").bold().foregroundStyle(HatiFormat.green)
+                        }
+                    }
+                    .disabled(saving)
+                }
+            }
+        }
+    }
+
+    private func save() async {
+        errorText = nil
+        guard let centavos = parsePesoAmount(amountText) else {
+            errorText = "Enter an amount greater than zero."
+            return
+        }
+        let trimmedCategory = category.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedCategory.isEmpty else {
+            errorText = "Enter a category."
+            return
+        }
+        guard trimmedCategory.count <= 80 else {
+            errorText = "Keep the category to 80 characters or fewer."
+            return
+        }
+        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedNote.count <= 250 else {
+            errorText = "Keep the note to 250 characters or fewer."
+            return
+        }
+        let account = funding == "account" ? model.activeAccounts.first { $0.id == accountId } : nil
+        let card = funding == "card" ? model.activeCards.first { $0.id == cardId } : nil
+        if funding == "account" && account == nil {
+            errorText = "Choose an account."
+            return
+        }
+        if funding == "card" && card == nil {
+            errorText = "Choose a credit card."
+            return
+        }
+        let dateString = HatiDate.string(from: date)
+        saving = true
+        defer { saving = false }
+        do {
+            try await model.addTransaction(
+                type: type,
+                amountCentavos: centavos,
+                category: trimmedCategory,
+                date: dateString,
+                account: account,
+                card: card,
+                note: trimmedNote
+            )
+            dismiss()
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Edit transaction
+
+struct EditTransactionView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let tx: TxRow
+
+    @State private var type: String
+    @State private var amountText: String
+    @State private var category: String
+    @State private var date: Date
+    @State private var accountId: String
+    @State private var note: String
+    @State private var saving = false
+    @State private var errorText: String?
+
+    init(tx: TxRow) {
+        self.tx = tx
+        _type = State(initialValue: tx.type)
+        _amountText = State(initialValue: pesoInput(tx.amount))
+        _category = State(initialValue: tx.category)
+        _date = State(initialValue: HatiDate.date(from: tx.date) ?? Date())
+        _accountId = State(initialValue: tx.account_id ?? "")
+        _note = State(initialValue: tx.note ?? "")
+    }
+
+    private var isCard: Bool { !(tx.card_id ?? "").isEmpty }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if isCard {
+                    Section {
+                        Text("For card purchases, you can edit the category and note here. Amount, date and card are locked to protect statement payments.")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(HatiFormat.muted)
+                    }
+                } else {
+                    Section {
+                        Picker("Type", selection: $type) {
+                            Text("Expense").tag("expense")
+                            Text("Income").tag("income")
+                        }
+                        .pickerStyle(.segmented)
+                        TextField("Amount (PHP)", text: $amountText)
+                            .keyboardType(.decimalPad)
+                        DatePicker("Date", selection: $date, displayedComponents: .date)
+                        Picker("Account", selection: $accountId) {
+                            Text("Choose an account").tag("")
+                            ForEach(model.activeAccounts) { account in
+                                Text(account.name).tag(account.id)
+                            }
+                        }
+                    }
+                }
+
+                Section("Details") {
+                    TextField("Category", text: $category)
+                    TextField("Note (optional)", text: $note)
+                }
+
+                if let errorText {
+                    Section { HatiErrorText(message: errorText) }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(HatiFormat.cream)
+            .navigationTitle("Edit transaction")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .foregroundStyle(HatiFormat.green)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        Task { await save() }
+                    } label: {
+                        if saving {
+                            ProgressView()
+                        } else {
+                            Text("Save").bold().foregroundStyle(HatiFormat.green)
+                        }
+                    }
+                    .disabled(saving)
+                }
+            }
+        }
+    }
+
+    private func save() async {
+        errorText = nil
+        let trimmedCategory = category.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedCategory.isEmpty else {
+            errorText = "Enter a category."
+            return
+        }
+        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedNote.count <= 250 else {
+            errorText = "Keep the note to 250 characters or fewer."
+            return
+        }
+        var centavos = tx.amount
+        var account: AccountRow?
+        if !isCard {
+            guard let parsed = parsePesoAmount(amountText) else {
+                errorText = "Enter an amount greater than zero."
+                return
+            }
+            centavos = parsed
+            account = model.activeAccounts.first { $0.id == accountId }
+            guard account != nil else {
+                errorText = "Select an active account."
+                return
+            }
+        }
+        saving = true
+        defer { saving = false }
+        do {
+            try await model.updateTransaction(
+                tx,
+                type: type,
+                amountCentavos: centavos,
+                category: trimmedCategory,
+                date: HatiDate.string(from: date),
+                account: account,
+                note: trimmedNote
+            )
+            dismiss()
+        } catch {
+            errorText = error.localizedDescription
+        }
     }
 }

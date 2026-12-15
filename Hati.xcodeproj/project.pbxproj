@@ -11,19 +11,27 @@
 		0124EEFCB9B1E7287E050BAC /* HatiMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F1EC4B91B1E1604211C2456 /* HatiMark.swift */; };
 		131D6C200337C72727ED5DE5 /* SignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D76C1A6EB31F97C5D72FB569 /* SignInView.swift */; };
 		282531F78A845167C20B513E /* HatiApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87E8264A5CDD5C0A953D8FA8 /* HatiApp.swift */; };
+		29FA8B37AD0DCF516E9B1698 /* UIComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7DECC0AA17F00586A703FA7 /* UIComponents.swift */; };
 		2ED779189F2AA94B2765BD24 /* HatiAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A05E6ED81C1106F91F552FE0 /* HatiAPI.swift */; };
+		44418062C5084C96E9560722 /* HatiLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BD3D65B79A6FC868E2E482A /* HatiLogic.swift */; };
 		4A12E1225B3F5C295D48951E /* HatiAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A05E6ED81C1106F91F552FE0 /* HatiAPI.swift */; };
+		503CED77DFD803B062A3B3F0 /* Notifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66ACDE23B642F841349B42BA /* Notifications.swift */; };
+		591433044DA1DFD619B4B8D2 /* MainShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 531B780E67956B27BC75D54D /* MainShell.swift */; };
 		80118BC9CDF7017E9085E83E /* HatiShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED7A198317B5494E0C52077A /* HatiShared.swift */; };
+		860B6984D7B0694196E02E32 /* PlanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB04CE5D50543791BD1ACCE3 /* PlanView.swift */; };
 		860F64EFE9A22FD2258EA56C /* TransactionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AD131B268F2F80F9C474BAA /* TransactionsView.swift */; };
 		90124177538284F1BD4E0B2A /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DB2FC5338F707EA6EEC02B7 /* AppModel.swift */; };
 		97278B5935FAEE4951D142A6 /* HatiMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F1EC4B91B1E1604211C2456 /* HatiMark.swift */; };
-		9CDC79CCF5A0344278E30E82 /* AddTransactionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98F2659921A00983CB5DF95A /* AddTransactionView.swift */; };
+		9DBCD93B9B79849CAF1682AA /* HatiLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BD3D65B79A6FC868E2E482A /* HatiLogic.swift */; };
 		B9B2177FC6EB8C3C8EF6972A /* HatiConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65FCBD6356E4BE2373341440 /* HatiConfig.swift */; };
 		BE630D079094F31D339CA379 /* HatiShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED7A198317B5494E0C52077A /* HatiShared.swift */; };
+		C07983FA32CE8EDDC01A6C22 /* AccountsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE3C7BA6CE429825F4CA057 /* AccountsView.swift */; };
+		CDA9B9EB87378737819BEB8C /* CardsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5935528CE31AC2317A91C1EB /* CardsView.swift */; };
 		D598D1003E8301C4D059C3FE /* HatiWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7332FBE800528DF591FF0A1C /* HatiWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		DC1DC89C5AF8A78AEA3CEAD5 /* HatiConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65FCBD6356E4BE2373341440 /* HatiConfig.swift */; };
 		DD160B8FA3DC0EEE349A0875 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 188A15FCFB2D97C7A274ECE5 /* Assets.xcassets */; };
 		DEAFC37A79492A47D082BA87 /* HatiWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ADAD671F6160E3D3699C4D8 /* HatiWidget.swift */; };
+		F73AA05E785C23C8CF69A5B2 /* RemindersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40C922E9A0DDC7085FBD2F6 /* RemindersView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -54,16 +62,23 @@
 		0AD131B268F2F80F9C474BAA /* TransactionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransactionsView.swift; sourceTree = "<group>"; };
 		188A15FCFB2D97C7A274ECE5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		1ADAD671F6160E3D3699C4D8 /* HatiWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HatiWidget.swift; sourceTree = "<group>"; };
+		1BD3D65B79A6FC868E2E482A /* HatiLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HatiLogic.swift; sourceTree = "<group>"; };
 		1DB2FC5338F707EA6EEC02B7 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		2F1EC4B91B1E1604211C2456 /* HatiMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HatiMark.swift; sourceTree = "<group>"; };
+		531B780E67956B27BC75D54D /* MainShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainShell.swift; sourceTree = "<group>"; };
+		5935528CE31AC2317A91C1EB /* CardsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardsView.swift; sourceTree = "<group>"; };
+		5EE3C7BA6CE429825F4CA057 /* AccountsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountsView.swift; sourceTree = "<group>"; };
 		65FCBD6356E4BE2373341440 /* HatiConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HatiConfig.swift; sourceTree = "<group>"; };
+		66ACDE23B642F841349B42BA /* Notifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifications.swift; sourceTree = "<group>"; };
 		7332FBE800528DF591FF0A1C /* HatiWidget.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = HatiWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		7D032A51C982AECF34E0B6F4 /* OverviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverviewView.swift; sourceTree = "<group>"; };
 		853B631798FD0F8F066FFEDC /* Hati.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Hati.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		87E8264A5CDD5C0A953D8FA8 /* HatiApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HatiApp.swift; sourceTree = "<group>"; };
-		98F2659921A00983CB5DF95A /* AddTransactionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddTransactionView.swift; sourceTree = "<group>"; };
 		A05E6ED81C1106F91F552FE0 /* HatiAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HatiAPI.swift; sourceTree = "<group>"; };
+		A40C922E9A0DDC7085FBD2F6 /* RemindersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemindersView.swift; sourceTree = "<group>"; };
+		CB04CE5D50543791BD1ACCE3 /* PlanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanView.swift; sourceTree = "<group>"; };
 		D76C1A6EB31F97C5D72FB569 /* SignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInView.swift; sourceTree = "<group>"; };
+		D7DECC0AA17F00586A703FA7 /* UIComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIComponents.swift; sourceTree = "<group>"; };
 		ED7A198317B5494E0C52077A /* HatiShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HatiShared.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -91,6 +106,7 @@
 			children = (
 				A05E6ED81C1106F91F552FE0 /* HatiAPI.swift */,
 				65FCBD6356E4BE2373341440 /* HatiConfig.swift */,
+				1BD3D65B79A6FC868E2E482A /* HatiLogic.swift */,
 				2F1EC4B91B1E1604211C2456 /* HatiMark.swift */,
 				ED7A198317B5494E0C52077A /* HatiShared.swift */,
 			);
@@ -109,10 +125,15 @@
 		F187C07F371073A22E82BF5B /* Views */ = {
 			isa = PBXGroup;
 			children = (
-				98F2659921A00983CB5DF95A /* AddTransactionView.swift */,
+				5EE3C7BA6CE429825F4CA057 /* AccountsView.swift */,
+				5935528CE31AC2317A91C1EB /* CardsView.swift */,
+				531B780E67956B27BC75D54D /* MainShell.swift */,
 				7D032A51C982AECF34E0B6F4 /* OverviewView.swift */,
+				CB04CE5D50543791BD1ACCE3 /* PlanView.swift */,
+				A40C922E9A0DDC7085FBD2F6 /* RemindersView.swift */,
 				D76C1A6EB31F97C5D72FB569 /* SignInView.swift */,
 				0AD131B268F2F80F9C474BAA /* TransactionsView.swift */,
+				D7DECC0AA17F00586A703FA7 /* UIComponents.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -123,6 +144,7 @@
 				1DB2FC5338F707EA6EEC02B7 /* AppModel.swift */,
 				188A15FCFB2D97C7A274ECE5 /* Assets.xcassets */,
 				87E8264A5CDD5C0A953D8FA8 /* HatiApp.swift */,
+				66ACDE23B642F841349B42BA /* Notifications.swift */,
 				F187C07F371073A22E82BF5B /* Views */,
 			);
 			path = Hati;
@@ -225,6 +247,7 @@
 			files = (
 				4A12E1225B3F5C295D48951E /* HatiAPI.swift in Sources */,
 				B9B2177FC6EB8C3C8EF6972A /* HatiConfig.swift in Sources */,
+				9DBCD93B9B79849CAF1682AA /* HatiLogic.swift in Sources */,
 				0124EEFCB9B1E7287E050BAC /* HatiMark.swift in Sources */,
 				80118BC9CDF7017E9085E83E /* HatiShared.swift in Sources */,
 				DEAFC37A79492A47D082BA87 /* HatiWidget.swift in Sources */,
@@ -235,16 +258,23 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				9CDC79CCF5A0344278E30E82 /* AddTransactionView.swift in Sources */,
+				C07983FA32CE8EDDC01A6C22 /* AccountsView.swift in Sources */,
 				90124177538284F1BD4E0B2A /* AppModel.swift in Sources */,
+				CDA9B9EB87378737819BEB8C /* CardsView.swift in Sources */,
 				2ED779189F2AA94B2765BD24 /* HatiAPI.swift in Sources */,
 				282531F78A845167C20B513E /* HatiApp.swift in Sources */,
 				DC1DC89C5AF8A78AEA3CEAD5 /* HatiConfig.swift in Sources */,
+				44418062C5084C96E9560722 /* HatiLogic.swift in Sources */,
 				97278B5935FAEE4951D142A6 /* HatiMark.swift in Sources */,
 				BE630D079094F31D339CA379 /* HatiShared.swift in Sources */,
+				591433044DA1DFD619B4B8D2 /* MainShell.swift in Sources */,
+				503CED77DFD803B062A3B3F0 /* Notifications.swift in Sources */,
 				0096F909AB61690EB6026BBB /* OverviewView.swift in Sources */,
+				860B6984D7B0694196E02E32 /* PlanView.swift in Sources */,
+				F73AA05E785C23C8CF69A5B2 /* RemindersView.swift in Sources */,
 				131D6C200337C72727ED5DE5 /* SignInView.swift in Sources */,
 				860F64EFE9A22FD2258EA56C /* TransactionsView.swift in Sources */,
+				29FA8B37AD0DCF516E9B1698 /* UIComponents.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

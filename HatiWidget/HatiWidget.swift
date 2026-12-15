@@ -110,6 +110,12 @@ struct HatiSmallView: View {
                     .tracking(1.5)
                     .foregroundStyle(HatiFormat.paleGreen)
                 Spacer(minLength: 4)
+                if let due = snapshot.dueCount, due > 0 {
+                    Text("\(due) DUE")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(HatiFormat.amber)
+                }
                 Text(HatiFormat.shortMonth(snapshot.month))
                     .font(.system(size: 9.5, weight: .bold))
                     .tracking(1.1)
@@ -186,7 +192,26 @@ struct HatiMediumView: View {
                 rightRow(title: "ACCOUNTS", value: HatiFormat.money(snapshot.accountsTotal, decimals: false))
                 Rectangle().fill(Color.white.opacity(0.14)).frame(height: 1).padding(.vertical, 8)
                 rightRow(title: "AVAILABLE CREDIT", value: HatiFormat.money(snapshot.cards.reduce(0) { $0 + $1.available }, decimals: false))
-                if let top = snapshot.topCategories.first {
+                if let bill = snapshot.nextBill {
+                    Rectangle().fill(Color.white.opacity(0.14)).frame(height: 1).padding(.vertical, 8)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("NEXT BILL")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .tracking(1.0)
+                            .foregroundStyle(HatiFormat.lightSage)
+                            .lineLimit(1)
+                        Text(bill.name)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Text("\(HatiFormat.dayLabel(bill.date)) · \(HatiFormat.money(bill.amount, decimals: false))")
+                            .font(.system(size: 10))
+                            .foregroundStyle(HatiFormat.paleGreen)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.55)
+                    }
+                } else if let top = snapshot.topCategories.first {
                     Rectangle().fill(Color.white.opacity(0.14)).frame(height: 1).padding(.vertical, 8)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("TOP SPEND")
