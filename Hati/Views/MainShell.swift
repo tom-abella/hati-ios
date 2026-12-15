@@ -44,6 +44,8 @@ struct MainShell: View {
             }
         }
         .background(HatiFormat.cream.ignoresSafeArea())
+        .onAppear { applyRequestedTab() }
+        .onChange(of: model.requestedTab) { _, _ in applyRequestedTab() }
         .confirmationDialog("Sign out of Hati?", isPresented: $showSignOutConfirm, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await model.signOut() } }
             Button("Cancel", role: .cancel) {}
@@ -141,6 +143,12 @@ struct MainShell: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 6)
         }
+    }
+
+    private func applyRequestedTab() {
+        guard let tab = model.requestedTab else { return }
+        withAnimation(.easeInOut(duration: 0.15)) { section = tab }
+        model.requestedTab = nil
     }
 
     private var offlineBar: some View {

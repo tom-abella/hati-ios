@@ -38,6 +38,19 @@ account (email + password). No backend changes are needed.
   repeat flag is stored on-device (App Group); if you apply
   `sql/20261215000000_reminder_repeat_monthly.sql` in Supabase (adds `repeat_monthly`),
   the app detects the column automatically and stores the flag in Supabase too.
+- Widget (small / medium / large): small shows net this month + due badge; medium shows a
+  2×3 grid of all six tabs (Overview, Plan, Accounts, Transactions, Cards, Reminders) with the
+  key figure of each; large shows the same six tabs as detail cards (income/spent, next bill,
+  account balances, latest transactions, card credit, upcoming reminders). Tapping a tile
+  opens Hati on that tab via `hati://tab/<overview|plan|accounts|transactions|cards|reminders>`.
+- Shortcuts / Siri (App Intents in `Hati/HatiIntents.swift`): "Mark Hati Reminder Paid"
+  (picks a reminder, monthly ones move to next month), "Add Hati Expense" (amount, category,
+  optional account + note), "Refresh Hati" (syncs pending offline changes then reloads),
+  "Open Hati Tab" (opens the app on a tab). They appear in the Shortcuts app under Hati and
+  as Siri phrases ("Mark a reminder paid in Hati", "Add an expense in Hati", "Refresh Hati").
+  Automate them in Shortcuts → Automation (e.g. every payday 9:00 → Add Hati Expense, or
+  when opening Hati → Refresh Hati); add "Refresh Hati" to a daily automation so the widget
+  stays current, or "Open Hati Tab → Reminders" to a notification-triggered automation.
 - Offline use: the phone keeps a full copy of your records (`hati-local-cache.json` in the
   App Group container) and every action is applied locally first, then queued as a pending
   change (`hati-pending-ops.json`). A banner shows "Offline · N changes waiting to sync".

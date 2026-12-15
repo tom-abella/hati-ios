@@ -42,6 +42,8 @@ final class AppModel: ObservableObject {
     /// Changes made on this phone that still need to be sent to Supabase.
     @Published var pendingOps: [PendingOp] = []
     @Published var isOffline = false
+    /// Tab requested by a widget/shortcut deep link (hati://tab/<section>); cleared once shown.
+    @Published var requestedTab: HatiSection?
     private var hasServerRepeatColumn = false
     private var refreshQueued = false
 
@@ -67,6 +69,15 @@ final class AppModel: ObservableObject {
     }
 
     var pendingCount: Int { pendingOps.count }
+
+    /// Handles hati:// links from the widget and Shortcuts (hati://tab/reminders etc.).
+    func open(_ url: URL) {
+        guard url.scheme?.lowercased() == HatiLink.scheme else { return }
+        let segments = ([url.host ?? ""] + url.pathComponents.filter { $0 != "/" }).map { $0.lowercased() }
+        let name = segments.first == "tab" ? segments.dropFirst().first : segments.first
+        guard let name, let tab = HatiSection.allCases.first(where: { $0.rawValue.lowercased() == name }) else { return }
+        requestedTab = tab
+    }
 
     #if DEBUG
     private func seedDemo() {

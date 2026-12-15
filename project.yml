@@ -47,6 +47,10 @@ targets:
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         ITSAppUsesNonExemptEncryption: false
+        CFBundleURLTypes:
+          - CFBundleURLName: com.abella-tl.hati
+            CFBundleURLSchemes:
+              - hati
   HatiWidget:
     type: app-extension
     platform: iOS

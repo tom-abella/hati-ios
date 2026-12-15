@@ -61,12 +61,32 @@ struct HatiSnapshot: Codable, Equatable {
     var txCount: Int
     var dueCount: Int? = nil
     var nextBill: NextBillSnapshot? = nil
+    var duePlanCount: Int? = nil
+    var reminders: [ReminderSnapshot]? = nil
 }
 
 struct NextBillSnapshot: Codable, Equatable {
     let name: String
     let date: String
     let amount: Int
+}
+
+struct ReminderSnapshot: Codable, Identifiable, Equatable {
+    let id: String
+    let title: String
+    let dueDate: String?
+    let paid: Bool
+    let amount: Int
+    let monthly: Bool
+}
+
+/// Deep links used by the widget and Shortcuts (hati://tab/<section>).
+enum HatiLink {
+    static let scheme = "hati"
+
+    static func tab(_ name: String) -> URL {
+        URL(string: "\(scheme)://tab/\(name.lowercased())")!
+    }
 }
 
 /// Per-reminder repeat settings kept on this device (payment_reminders has no repeat column).

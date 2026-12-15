@@ -623,6 +623,25 @@ enum HatiBuilder {
             .sorted { $0.next_date < $1.next_date }
             .first
         let nextBill = nextBillPlan.map { NextBillSnapshot(name: $0.name, date: $0.next_date, amount: $0.amount) }
+        let duePlanCount = data.plans
+            .filter { $0.deleted_at == nil && $0.kind == "bill" && !$0.paused && $0.next_date <= today }
+            .count
+        let repeats = HatiStore.reminderRepeats()
+        let reminderSnaps = reminders
+            .filter { !$0.paid }
+            .sorted { ($0.due_date ?? "") < ($1.due_date ?? "") }
+            .prefix(6)
+            .map { reminder -> ReminderSnapshot in
+                let monthly = repeats[reminder.id]?.monthly ?? (reminder.repeat_monthly ?? false)
+                return ReminderSnapshot(
+                    id: reminder.id,
+                    title: reminder.title,
+                    dueDate: reminder.due_date,
+                    paid: reminder.paid,
+                    amount: reminder.amount ?? 0,
+                    monthly: monthly
+                )
+            }
 
         return HatiSnapshot(
             generatedAt: now,
@@ -639,7 +658,9 @@ enum HatiBuilder {
             recent: Array(recent),
             txCount: live.count,
             dueCount: dueCount,
-            nextBill: nextBill
+            nextBill: nextBill,
+            duePlanCount: duePlanCount,
+            reminders: Array(reminderSnaps)
         )
     }
 }
@@ -670,6 +691,12 @@ extension HatiSnapshot {
         ],
         txCount: 128,
         dueCount: 2,
-        nextBill: NextBillSnapshot(name: "Internet", date: "2026-12-20", amount: 199900)
+        nextBill: NextBillSnapshot(name: "Internet", date: "2026-12-20", amount: 199900),
+        duePlanCount: 2,
+        reminders: [
+            ReminderSnapshot(id: "r1", title: "Internet bill", dueDate: "2026-12-16", paid: false, amount: 0, monthly: true),
+            ReminderSnapshot(id: "r2", title: "Rewards Visa statement", dueDate: "2026-12-28", paid: false, amount: 350000, monthly: false),
+            ReminderSnapshot(id: "r3", title: "Water bill", dueDate: "2027-01-05", paid: false, amount: 0, monthly: true),
+        ]
     )
 }

@@ -9,6 +9,9 @@ struct HatiApp: App {
             RootView()
                 .environmentObject(model)
                 .preferredColorScheme(.light)
+                .onOpenURL { url in
+                    model.open(url)
+                }
         }
     }
 }
