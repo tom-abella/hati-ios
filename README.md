@@ -1,7 +1,19 @@
 # Hati for iPhone (native app + Home Screen widget)
 
 Native SwiftUI companion app for the Hati budget web app (`~/Documents/GitHub/Hati`), plus a
-WidgetKit extension that puts your monthly budget on the Home Screen (small and medium).
+WidgetKit extension that puts your monthly budget on the Home Screen (small, medium and large).
+
+## Local setup (API keys are not committed)
+
+`Shared/HatiConfig.swift` reads the Supabase URL and publishable key from
+`Shared/HatiConfig.local.swift`, which is git-ignored. Before building:
+
+```sh
+cp Shared/HatiConfig.local.swift.example Shared/HatiConfig.local.swift
+# edit Shared/HatiConfig.local.swift with your Supabase project URL + publishable/anon key
+```
+
+Project rules for coding agents live in `AGENTS.md`.
 
 It talks to the same Supabase project as the PWA, using the publishable key and your Hati
 account (email + password). No backend changes are needed.

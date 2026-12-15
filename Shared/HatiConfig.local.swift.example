@@ -1,0 +1,6 @@
+// Copy this file to Shared/HatiConfig.local.swift (git-ignored) and fill in your project's values.
+// Find them in Supabase → Project Settings → API (Project URL and the publishable/anon key).
+enum HatiLocalConfig {
+    static let supabaseURL = "https://YOUR-PROJECT-REF.supabase.co"
+    static let publishableKey = "YOUR_SUPABASE_PUBLISHABLE_KEY"
+}

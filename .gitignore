@@ -4,3 +4,4 @@ DerivedData/
 *.xcuserstate
 xcuserdata/
 *.xcworkspace/xcuserdata/
+Shared/HatiConfig.local.swift
