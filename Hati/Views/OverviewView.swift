@@ -50,7 +50,10 @@ struct OverviewSection: View {
         .scrollDismissesKeyboard(.immediately)
         .refreshable { await model.refresh() }
         .task {
-            if !model.didLoad { await model.refresh() }
+            if !model.didLoad {
+                // Run as an unstructured task so switching sections doesn't cancel the initial load.
+                Task { await model.refresh() }
+            }
         }
     }
 

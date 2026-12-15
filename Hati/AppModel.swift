@@ -227,7 +227,7 @@ final class AppModel: ObservableObject {
             HatiStore.save(session: fresh)
             await refresh()
         } catch {
-            self.error = friendly(error)
+            recordFriendly(error)
         }
     }
 
@@ -251,7 +251,7 @@ final class AppModel: ObservableObject {
                 info = result.message
             }
         } catch {
-            self.error = friendly(error)
+            recordFriendly(error)
         }
     }
 
@@ -325,8 +325,12 @@ final class AppModel: ObservableObject {
             session = nil
             HatiStore.clearSession()
             self.error = apiError.message
+        } catch is CancellationError {
+            // The view task or the app lifecycle cancelled this refresh; not an error.
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            // An in-flight request was cancelled by the system (section change / app backgrounded).
         } catch {
-            self.error = friendly(error)
+            recordFriendly(error)
         }
     }
 
@@ -446,7 +450,7 @@ final class AppModel: ObservableObject {
                 try await self.api.deleteTransaction(session: session, id: tx.id)
             }
         } catch {
-            self.error = friendly(error)
+            recordFriendly(error)
         }
     }
 
@@ -486,7 +490,7 @@ final class AppModel: ObservableObject {
                 )
             }
         } catch {
-            self.error = friendly(error)
+            recordFriendly(error)
         }
     }
 
@@ -551,7 +555,7 @@ final class AppModel: ObservableObject {
                 try await self.api.deleteTransfer(session: session, id: transfer.id)
             }
         } catch {
-            self.error = friendly(error)
+            recordFriendly(error)
         }
     }
 
@@ -582,7 +586,7 @@ final class AppModel: ObservableObject {
                 try await self.api.deleteCard(session: session, id: card.id)
             }
         } catch {
-            self.error = friendly(error)
+            recordFriendly(error)
         }
     }
 
@@ -691,7 +695,7 @@ final class AppModel: ObservableObject {
                 return try await self.api.updatePlan(session: session, id: plan.id, changes: changes)
             }
         } catch {
-            self.error = friendly(error)
+            recordFriendly(error)
         }
     }
 
@@ -701,7 +705,7 @@ final class AppModel: ObservableObject {
                 try await self.api.updatePlan(session: session, id: plan.id, changes: ["paused": !plan.paused])
             }
         } catch {
-            self.error = friendly(error)
+            recordFriendly(error)
         }
     }
 
@@ -711,7 +715,7 @@ final class AppModel: ObservableObject {
                 try await self.api.updatePlan(session: session, id: plan.id, changes: ["deleted_at": HatiDate.isoString(Date())])
             }
         } catch {
-            self.error = friendly(error)
+            recordFriendly(error)
         }
     }
 
@@ -922,7 +926,7 @@ final class AppModel: ObservableObject {
             }
             return advanced
         } catch {
-            self.error = friendly(error)
+            recordFriendly(error)
             return false
         }
     }
@@ -950,7 +954,7 @@ final class AppModel: ObservableObject {
             await setReminderRepeat(id: reminder.id, monthly: false, notifyTime: "")
             clearReminderRepeat(id: reminder.id)
         } catch {
-            self.error = friendly(error)
+            recordFriendly(error)
         }
     }
 
@@ -1028,12 +1032,25 @@ final class AppModel: ObservableObject {
     // MARK: Helpers
 
     func report(_ error: Error) {
-        self.error = friendly(error)
+        recordFriendly(error)
+    }
+
+    private func recordFriendly(_ error: Error) {
+        let message = friendly(error)
+        if !message.isEmpty { self.error = message }
     }
 
     private func friendly(_ error: Error) -> String {
         if let apiError = error as? HatiAPIError { return apiError.message }
+        if error is CancellationError { return "" }
         let text = error.localizedDescription
+        if let urlError = error as? URLError {
+            if urlError.code == .cancelled { return "" }
+            if [.notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .timedOut, .notConnectedToInternet].contains(urlError.code) {
+                return "You appear to be offline. Check your connection and try again."
+            }
+        }
+        if text.lowercased() == "cancelled" || text.lowercased() == "canceled" { return "" }
         if text.lowercased().contains("offline") || text.lowercased().contains("internet") || text.lowercased().contains("network") {
             return "You appear to be offline. Check your connection and try again."
         }
