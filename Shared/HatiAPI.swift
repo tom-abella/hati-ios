@@ -112,7 +112,7 @@ struct HatiAPI {
         request.httpMethod = method
         request.timeoutInterval = timeout
         request.setValue(key, forHTTPHeaderField: "apikey")
-        request.setValue(bearer ?? key, forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer " + (bearer ?? key), forHTTPHeaderField: "Authorization")
         if let body {
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
