@@ -143,17 +143,35 @@ struct TransactionsSection: View {
 }
 
 struct TransactionRow: View {
+    @EnvironmentObject var model: AppModel
     let tx: TxRow
+
+    private var isRepayment: Bool { tx.type == "card_payment" }
+
+    private var iconColor: Color {
+        if isRepayment { return HatiFormat.green }
+        return tx.type == "income" ? HatiFormat.green : Color(red: 0x8a / 255.0, green: 0x5c / 255.0, blue: 0x24 / 255.0)
+    }
+
+    private var iconBackground: Color {
+        if isRepayment { return HatiFormat.green.opacity(0.15) }
+        return tx.type == "income" ? HatiFormat.sage.opacity(0.18) : HatiFormat.amber.opacity(0.18)
+    }
+
+    private var iconName: String {
+        if isRepayment { return "creditcard" }
+        return tx.type == "income" ? "arrow.down.left" : "arrow.up.right"
+    }
 
     var body: some View {
         HStack(spacing: 12) {
             ZStack {
                 Circle()
-                    .fill(tx.type == "income" ? HatiFormat.sage.opacity(0.18) : HatiFormat.amber.opacity(0.18))
+                    .fill(iconBackground)
                     .frame(width: 36, height: 36)
-                Image(systemName: tx.type == "income" ? "arrow.down.left" : "arrow.up.right")
+                Image(systemName: iconName)
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(tx.type == "income" ? HatiFormat.green : Color(red: 0x8a / 255.0, green: 0x5c / 255.0, blue: 0x24 / 255.0))
+                    .foregroundStyle(iconColor)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(tx.category.isEmpty ? "Uncategorized" : tx.category)
@@ -167,7 +185,7 @@ struct TransactionRow: View {
             Spacer(minLength: 8)
             Text((tx.type == "income" ? "+" : "−") + HatiFormat.money(tx.amount))
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(tx.type == "income" ? HatiFormat.green : HatiFormat.deepInk)
+                .foregroundStyle(tx.type == "income" || isRepayment ? HatiFormat.green : HatiFormat.deepInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
@@ -176,7 +194,12 @@ struct TransactionRow: View {
 
     private var subtitle: String {
         var parts = [HatiFormat.dayLabel(tx.date)]
-        if let account = tx.account, !account.isEmpty { parts.append(account) }
+        if isRepayment {
+            parts.append("to \(model.cardName(tx.card_id))")
+            if let account = tx.account, !account.isEmpty { parts.append("from \(account)") }
+        } else if let account = tx.account, !account.isEmpty {
+            parts.append(account)
+        }
         if let note = tx.note, !note.isEmpty { parts.append(note) }
         return parts.joined(separator: " · ")
     }
@@ -206,10 +229,12 @@ struct AddTransactionView: View {
                     Picker("Type", selection: $type) {
                         Text("Expense").tag("expense")
                         Text("Income").tag("income")
+                        Text("Repay card").tag("card_payment")
                     }
                     .pickerStyle(.segmented)
                     .onChange(of: type) { _, newValue in
-                        if newValue == "income" { funding = "account" }
+                        if newValue == "income" || newValue == "card_payment" { funding = "account" }
+                        if newValue == "card_payment" { category = "Card payment" }
                     }
 
                     HStack(spacing: 6) {
@@ -222,45 +247,72 @@ struct AddTransactionView: View {
                             .foregroundStyle(HatiFormat.deepInk)
                     }
 
-                    TextField("Category", text: $category)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(model.categorySuggestions.prefix(10), id: \.self) { item in
-                                ChipButton(title: item, selected: category.lowercased() == item.lowercased()) {
-                                    category = item
+                    if type != "card_payment" {
+                        TextField("Category", text: $category)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(model.categorySuggestions.prefix(10), id: \.self) { item in
+                                    ChipButton(title: item, selected: category.lowercased() == item.lowercased()) {
+                                        category = item
+                                    }
                                 }
                             }
+                            .padding(.vertical, 2)
                         }
-                        .padding(.vertical, 2)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 0))
+                    } else {
+                        Text("Card payment")
+                            .font(.system(size: 13))
+                            .foregroundStyle(HatiFormat.muted)
                     }
-                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 0))
 
                     DatePicker("Date", selection: $date, displayedComponents: .date)
                 }
 
-                Section("Paid with") {
-                    Picker("Funding", selection: $funding) {
-                        Text("Account").tag("account")
-                        if type == "expense" { Text("Credit card").tag("card") }
-                    }
-                    .pickerStyle(.segmented)
-
-                    if funding == "account" {
-                        Picker("Account", selection: $accountId) {
-                            Text("Choose an account").tag("")
-                            ForEach(model.activeAccounts) { account in
-                                Text(account.name).tag(account.id)
-                            }
-                        }
-                    } else {
-                        Picker("Credit card", selection: $cardId) {
+                if type == "card_payment" {
+                    Section("Repay card") {
+                        Picker("Card to repay", selection: $cardId) {
                             Text("Choose a credit card").tag("")
                             ForEach(model.activeCards) { card in
                                 Text(card.name).tag(card.id)
                             }
                         }
+                        Picker("From account", selection: $accountId) {
+                            Text("Choose an account").tag("")
+                            ForEach(model.activeAccounts) { account in
+                                Text(account.name).tag(account.id)
+                            }
+                        }
+                        TextField("Note (optional)", text: $note)
+                        Text("Adds the amount back to the card's available credit and deducts it from the account. Not counted as income or spending.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(HatiFormat.muted)
                     }
-                    TextField("Note (optional)", text: $note)
+                } else {
+                    Section("Paid with") {
+                        Picker("Funding", selection: $funding) {
+                            Text("Account").tag("account")
+                            if type == "expense" { Text("Credit card").tag("card") }
+                        }
+                        .pickerStyle(.segmented)
+
+                        if funding == "account" {
+                            Picker("Account", selection: $accountId) {
+                                Text("Choose an account").tag("")
+                                ForEach(model.activeAccounts) { account in
+                                    Text(account.name).tag(account.id)
+                                }
+                            }
+                        } else {
+                            Picker("Credit card", selection: $cardId) {
+                                Text("Choose a credit card").tag("")
+                                ForEach(model.activeCards) { card in
+                                    Text(card.name).tag(card.id)
+                                }
+                            }
+                        }
+                        TextField("Note (optional)", text: $note)
+                    }
                 }
 
                 if model.activeAccounts.isEmpty {
@@ -306,6 +358,31 @@ struct AddTransactionView: View {
             errorText = "Enter an amount greater than zero."
             return
         }
+        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedNote.count <= 250 else {
+            errorText = "Keep the note to 250 characters or fewer."
+            return
+        }
+        let dateString = HatiDate.string(from: date)
+        if type == "card_payment" {
+            guard let card = model.activeCards.first(where: { $0.id == cardId }) else {
+                errorText = "Choose a credit card to repay."
+                return
+            }
+            guard let account = model.activeAccounts.first(where: { $0.id == accountId }) else {
+                errorText = "Choose an account."
+                return
+            }
+            saving = true
+            defer { saving = false }
+            do {
+                try await model.addCardRepayment(card: card, amountCentavos: centavos, account: account, date: dateString, note: trimmedNote)
+                dismiss()
+            } catch {
+                errorText = error.localizedDescription
+            }
+            return
+        }
         let trimmedCategory = category.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedCategory.isEmpty else {
             errorText = "Enter a category."
@@ -313,11 +390,6 @@ struct AddTransactionView: View {
         }
         guard trimmedCategory.count <= 80 else {
             errorText = "Keep the category to 80 characters or fewer."
-            return
-        }
-        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmedNote.count <= 250 else {
-            errorText = "Keep the note to 250 characters or fewer."
             return
         }
         let account = funding == "account" ? model.activeAccounts.first { $0.id == accountId } : nil
@@ -330,7 +402,6 @@ struct AddTransactionView: View {
             errorText = "Choose a credit card."
             return
         }
-        let dateString = HatiDate.string(from: date)
         saving = true
         defer { saving = false }
         do {
@@ -376,7 +447,8 @@ struct EditTransactionView: View {
         _note = State(initialValue: tx.note ?? "")
     }
 
-    private var isCard: Bool { !(tx.card_id ?? "").isEmpty }
+    private var isRepayment: Bool { tx.type == "card_payment" }
+    private var isCard: Bool { !(tx.card_id ?? "").isEmpty && !isRepayment }
 
     var body: some View {
         NavigationStack {
@@ -386,6 +458,21 @@ struct EditTransactionView: View {
                         Text("For card purchases, you can edit the category and note here. Amount, date and card are locked to protect statement payments.")
                             .font(.system(size: 12.5))
                             .foregroundStyle(HatiFormat.muted)
+                    }
+                } else if isRepayment {
+                    Section("Card repayment") {
+                        Text("Repaying \(model.cardName(tx.card_id)). The card stays the same.")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(HatiFormat.muted)
+                        TextField("Amount (PHP)", text: $amountText)
+                            .keyboardType(.decimalPad)
+                        DatePicker("Date", selection: $date, displayedComponents: .date)
+                        Picker("From account", selection: $accountId) {
+                            Text("Choose an account").tag("")
+                            ForEach(model.activeAccounts) { account in
+                                Text(account.name).tag(account.id)
+                            }
+                        }
                     }
                 } else {
                     Section {
@@ -407,7 +494,9 @@ struct EditTransactionView: View {
                 }
 
                 Section("Details") {
-                    TextField("Category", text: $category)
+                    if !isRepayment {
+                        TextField("Category", text: $category)
+                    }
                     TextField("Note (optional)", text: $note)
                 }
 
@@ -442,14 +531,41 @@ struct EditTransactionView: View {
 
     private func save() async {
         errorText = nil
-        let trimmedCategory = category.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedCategory.isEmpty else {
-            errorText = "Enter a category."
-            return
-        }
         let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmedNote.count <= 250 else {
             errorText = "Keep the note to 250 characters or fewer."
+            return
+        }
+        if isRepayment {
+            guard let parsed = parsePesoAmount(amountText) else {
+                errorText = "Enter an amount greater than zero."
+                return
+            }
+            guard let account = model.activeAccounts.first(where: { $0.id == accountId }) else {
+                errorText = "Select an active account."
+                return
+            }
+            saving = true
+            defer { saving = false }
+            do {
+                try await model.updateTransaction(
+                    tx,
+                    type: "card_payment",
+                    amountCentavos: parsed,
+                    category: "Card payment",
+                    date: HatiDate.string(from: date),
+                    account: account,
+                    note: trimmedNote
+                )
+                dismiss()
+            } catch {
+                errorText = error.localizedDescription
+            }
+            return
+        }
+        let trimmedCategory = category.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedCategory.isEmpty else {
+            errorText = "Enter a category."
             return
         }
         var centavos = tx.amount

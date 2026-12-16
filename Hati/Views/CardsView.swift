@@ -112,6 +112,7 @@ struct CardsSection: View {
 
     private func cardRow(_ card: CardRow) -> some View {
         let available = model.availableCredit(card)
+        let outstanding = model.cardOutstanding(card)
         return HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(card.name)
@@ -120,6 +121,11 @@ struct CardsSection: View {
                 Text("Credit limit \(HatiFormat.money(card.credit_limit))")
                     .font(.system(size: 11.5))
                     .foregroundStyle(HatiFormat.muted)
+                if outstanding > 0 {
+                    Text("Outstanding \(HatiFormat.money(outstanding))")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(HatiFormat.deepInk)
+                }
             }
             Spacer(minLength: 6)
             VStack(alignment: .trailing, spacing: 3) {

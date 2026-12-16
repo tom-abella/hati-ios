@@ -32,10 +32,16 @@ account (email + password). No backend changes are needed.
   savings with target); Add money / Withdraw (create income/expense transactions linked to
   the account); Transfer between accounts; recent transfers with delete.
 - **Transactions** — list for the selected month, add new income/expense (account or credit
-  card funding), tap to edit (card purchases only allow category/note, as in the web app),
-  long-press to delete (tombstone), Export CSV.
+  card funding) or **Repay card** (pick the card to repay + the funding account; the amount is
+  added back to the card's available credit and deducted from that account, and is not counted
+  as income or spending), tap to edit (card purchases only allow category/note; repayments
+  allow amount/date/account/note), swipe to delete (tombstone), Export CSV. Requires running
+  `sql/20261215110000_card_repayment_transactions.sql` once in Supabase (relaxes the
+  `transactions_type_check` constraint to allow `card_payment`); until then repayments stay
+  queued on the phone.
 - **Cards** — add/edit/remove credit cards, estimated available credit per card (limit −
-  card expenses + paid reminders / statement allocations).
+  card expenses + paid reminders / statement allocations + card repayments) and Outstanding
+  (purchases not yet paid or repaid).
 - **Reminders** — payment reminders with due dates, optional credit-card amount and
   statement closing date, optional notify time (Asia/Manila); Mark paid / Undo payment
   (via `save_payment_reminder_v3` RPC with optimistic version checks); statement review

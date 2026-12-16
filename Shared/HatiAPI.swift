@@ -660,9 +660,9 @@ enum HatiBuilder {
         let transfers = data.transfers.filter { $0.deleted_at == nil }
         let accounts = data.accounts.filter { $0.deleted_at == nil }.map { account -> AccountSnapshot in
             var balance = account.opening_balance
-            for tx in live where tx.account_id == account.id && (tx.card_id ?? "").isEmpty {
+            for tx in live where tx.account_id == account.id && ((tx.card_id ?? "").isEmpty || tx.type == "card_payment") {
                 if tx.type == "income" { balance += tx.amount }
-                else if tx.type == "expense" { balance -= tx.amount }
+                else if tx.type == "expense" || tx.type == "card_payment" { balance -= tx.amount }
             }
             for transfer in transfers {
                 if transfer.from_account_id == account.id { balance -= transfer.amount }
@@ -677,6 +677,9 @@ enum HatiBuilder {
             let spent = live
                 .filter { $0.card_id == card.id && $0.type == "expense" }
                 .reduce(0) { $0 + $1.amount }
+            let repaid = live
+                .filter { $0.card_id == card.id && $0.type == "card_payment" }
+                .reduce(0) { $0 + $1.amount }
             var paid = 0
             for reminder in reminders where reminder.card_id == card.id && reminder.paid {
                 if reminder.statement_closing_date == nil {
@@ -685,7 +688,7 @@ enum HatiBuilder {
                     paid += data.allocations.filter { $0.reminder_id == reminder.id }.reduce(0) { $0 + $1.amount }
                 }
             }
-            return CardSnapshot(id: card.id, name: card.name, available: card.credit_limit - spent + paid, limit: card.credit_limit)
+            return CardSnapshot(id: card.id, name: card.name, available: card.credit_limit - spent + paid + repaid, limit: card.credit_limit)
         }
 
         var groups: [String: (name: String, amount: Int)] = [:]

@@ -237,3 +237,9 @@ xcrun devicectl device process launch --device <YOUR-IPHONE-UDID> com.abella-tl.
 
 - No API keys, tokens, or secrets in the repo or its history. `Shared/HatiConfig.local.swift` is git-ignored and must never be staged. The publishable key is client-side; the service-role key is only used in local test scripts, never in app code or docs.
 - The repo is public: check `git status` and `git diff` before every push; never include device UDIDs, local scratch paths or personal data in tracked files.
+
+## Card repayments (transactions type `card_payment`)
+
+- Recorded in the existing `transactions` table with `type = 'card_payment'`, `card_id` = card repaid, `account_id`/`account` = funding account, category `Card payment`. Requires `sql/20261215110000_card_repayment_transactions.sql` (relaxes `transactions_type_check` to allow `card_payment`). Until applied, the 400 with `transactions_type_check` keeps the op queued (`syncPendingOps`), and `refresh()` stops before `loadAll`/`apply` when ops remain so optimistic local changes are never overwritten by older server data.
+- Math: `availableCredit(card)` adds repayments; `accountBalance` / `HatiBuilder.snapshot` subtract them from the funding account (condition `(card_id empty || type == card_payment)`); income/expense sums still only count `income`/`expense` rows, so repayments are neutral. `cardOutstanding(card) = credit_limit − availableCredit(card)`.
+- Mutations: `addCardRepayment(card:amountCentavos:account:date:note:)` (queues `tx.create`), `updateTransaction` allows editing repayments' amount/date/account/note (type stays `card_payment`, card locked), `deleteTransaction` soft-deletes. UI: `AddTransactionView` segmented Type adds Repay card; `EditTransactionView` repayment branch; `TransactionRow` shows creditcard icon, green amount, "to <card> from <account>". Web Hati `lib/cards.js` + `lib/accounts.js` mirror the same math.

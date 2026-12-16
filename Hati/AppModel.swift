@@ -181,9 +181,9 @@ final class AppModel: ObservableObject {
 
     func accountBalance(_ account: AccountRow) -> Int {
         var balance = account.opening_balance
-        for tx in transactions where tx.deleted_at == nil && tx.account_id == account.id && (tx.card_id ?? "").isEmpty {
+        for tx in transactions where tx.deleted_at == nil && tx.account_id == account.id && ((tx.card_id ?? "").isEmpty || tx.type == "card_payment") {
             if tx.type == "income" { balance += tx.amount }
-            else if tx.type == "expense" { balance -= tx.amount }
+            else if tx.type == "expense" || tx.type == "card_payment" { balance -= tx.amount }
         }
         for transfer in transfers where transfer.deleted_at == nil {
             if transfer.from_account_id == account.id { balance -= transfer.amount }
@@ -214,7 +214,15 @@ final class AppModel: ObservableObject {
                 paid += allocations.filter { $0.reminder_id == reminder.id }.reduce(0) { $0 + $1.amount }
             }
         }
-        return card.credit_limit - spent + paid
+        let repaid = transactions
+            .filter { $0.deleted_at == nil && $0.type == "card_payment" && $0.card_id == card.id }
+            .reduce(0) { $0 + $1.amount }
+        return card.credit_limit - spent + paid + repaid
+    }
+
+    /// Card balance still owed (purchases minus payments and repayments).
+    func cardOutstanding(_ card: CardRow) -> Int {
+        max(0, card.credit_limit - availableCredit(card))
     }
 
     func reminderStatus(_ reminder: ReminderRow) -> String {
@@ -412,6 +420,14 @@ final class AppModel: ObservableObject {
                 session = result.session
                 HatiStore.save(session: result.session)
                 syncWarning = result.warning
+                if !pendingOps.isEmpty {
+                    // Something couldn't be sent yet (SQL migration not applied or a server
+                    // hiccup). Keep the on-device view instead of overwriting it with older
+                    // server data; the queue retries on the next refresh.
+                    self.error = "Some changes are waiting to sync. Pull to refresh to try again."
+                    isOffline = false
+                    return
+                }
             }
             guard let current = latestSession() else { return }
             // 2. Pull the latest records from Supabase.
@@ -604,6 +620,10 @@ final class AppModel: ObservableObject {
             } catch let apiError as HatiAPIError {
                 if let status = apiError.status, status == 404, op.kind.hasPrefix("split.") {
                     // Split tables not created yet (SQL migration not applied): keep the change queued.
+                    remaining.append(op)
+                    stopped = true
+                } else if apiError.status == 400, apiError.message.contains("transactions_type_check") {
+                    // Card repayments not enabled yet (SQL migration not applied): keep it queued.
                     remaining.append(op)
                     stopped = true
                 } else if let status = apiError.status, (400..<500).contains(status), status != 401, status != 429 {
@@ -844,32 +864,69 @@ final class AppModel: ObservableObject {
         account: AccountRow?,
         note: String
     ) async throws {
-        let isCardTx = !(tx.card_id ?? "").isEmpty
+        let isRepayment = tx.type == "card_payment"
+        // Card purchases keep amount/date/card locked to protect statement payments.
+        let isCardPurchase = !(tx.card_id ?? "").isEmpty && !isRepayment
         var changes: [String: Any] = ["category": category, "note": note]
-        if !isCardTx {
-            changes["type"] = type
+        if !isCardPurchase {
+            changes["type"] = isRepayment ? "card_payment" : type
             changes["amount"] = amountCentavos
             changes["date"] = date
             changes["account"] = account?.name ?? ""
             changes["account_id"] = account?.id ?? NSNull()
-            changes["card_id"] = ""
+            if !isRepayment { changes["card_id"] = "" }
         }
         if let index = transactions.firstIndex(where: { $0.id == tx.id }) {
             let old = transactions[index]
             transactions[index] = TxRow(
                 id: old.id,
-                type: isCardTx ? old.type : type,
-                amount: isCardTx ? old.amount : amountCentavos,
+                type: isCardPurchase ? old.type : (isRepayment ? "card_payment" : type),
+                amount: isCardPurchase ? old.amount : amountCentavos,
                 category: category,
-                date: isCardTx ? old.date : date,
-                account: isCardTx ? old.account : (account?.name ?? ""),
+                date: isCardPurchase ? old.date : date,
+                account: isCardPurchase ? old.account : (account?.name ?? ""),
                 note: note,
                 card_id: old.card_id,
-                account_id: isCardTx ? old.account_id : account?.id,
+                account_id: isCardPurchase ? old.account_id : account?.id,
                 deleted_at: old.deleted_at
             )
         }
         enqueue(kind: "tx.update", data: ["id": tx.id, "changes": changes])
+        await commitChange()
+    }
+
+    /// Pays down a credit card: deducts from the funding account and replenishes the card's
+    /// available credit. Not counted as income or spending (the card purchases already were).
+    func addCardRepayment(card: CardRow, amountCentavos: Int, account: AccountRow?, date: String, note: String) async throws {
+        guard amountCentavos > 0 else { throw HatiAPIError(message: "Enter an amount greater than zero.") }
+        guard HatiDate.date(from: date) != nil else { throw HatiAPIError(message: "Choose a date.") }
+        let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleanNote.count <= 250 else { throw HatiAPIError(message: "Keep the note to 250 characters or fewer.") }
+        let id = HatiUUID.random()
+        transactions.insert(TxRow(
+            id: id,
+            type: "card_payment",
+            amount: amountCentavos,
+            category: "Card payment",
+            date: date,
+            account: account?.name ?? "",
+            note: cleanNote,
+            card_id: card.id,
+            account_id: account?.id,
+            deleted_at: nil
+        ), at: 0)
+        enqueue(kind: "tx.create", data: [
+            "id": id,
+            "type": "card_payment",
+            "amount": amountCentavos,
+            "category": "Card payment",
+            "date": date,
+            "account": account?.name ?? "",
+            "account_id": account?.id ?? NSNull(),
+            "card_id": card.id,
+            "note": cleanNote,
+            "ignoreDuplicates": false,
+        ])
         await commitChange()
     }
 
