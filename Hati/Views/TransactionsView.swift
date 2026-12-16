@@ -219,8 +219,23 @@ struct AddTransactionView: View {
     @State private var accountId = ""
     @State private var cardId = ""
     @State private var note = ""
+    @State private var installmentId = ""
     @State private var saving = false
     @State private var errorText: String?
+
+    /// Active plans on the chosen card that still have an unpaid period.
+    private var repaymentPlans: [InstallmentRow] {
+        guard !cardId.isEmpty else { return [] }
+        return model.installments
+            .filter { $0.deleted_at == nil && $0.card_id == cardId && model.installmentNextPeriod($0) != nil }
+            .sorted { (model.installmentNextPeriod($0)?.dueDate ?? "") < (model.installmentNextPeriod($1)?.dueDate ?? "") }
+    }
+
+    private var repaymentPlanIds: [String] { repaymentPlans.map(\.id) }
+
+    private var selectedRepaymentPlan: InstallmentRow? {
+        repaymentPlans.first { $0.id == installmentId }
+    }
 
     var body: some View {
         NavigationStack {
@@ -235,6 +250,8 @@ struct AddTransactionView: View {
                     .onChange(of: type) { _, newValue in
                         if newValue == "income" || newValue == "card_payment" { funding = "account" }
                         if newValue == "card_payment" { category = "Card payment" }
+                        if newValue != "card_payment" { installmentId = "" }
+                        errorText = nil
                     }
 
                     HStack(spacing: 6) {
@@ -275,6 +292,41 @@ struct AddTransactionView: View {
                             Text("Choose a credit card").tag("")
                             ForEach(model.activeCards) { card in
                                 Text(card.name).tag(card.id)
+                            }
+                        }
+                        .onChange(of: cardId) { _, _ in
+                            if !repaymentPlans.contains(where: { $0.id == installmentId }) {
+                                installmentId = ""
+                            }
+                            errorText = nil
+                        }
+                        if !repaymentPlans.isEmpty {
+                            Picker("Apply to installment", selection: $installmentId) {
+                                Text("Plain repayment").tag("")
+                                ForEach(repaymentPlans) { plan in
+                                    if let period = model.installmentNextPeriod(plan) {
+                                        Text("Pay \(plan.name) · \(period.index + 1)/\(plan.months) – \(HatiFormat.money(period.total))")
+                                            .tag(plan.id)
+                                    }
+                                }
+                            }
+                            .onChange(of: installmentId) { _, newValue in
+                                errorText = nil
+                                guard !newValue.isEmpty,
+                                      let plan = repaymentPlans.first(where: { $0.id == newValue }),
+                                      let period = model.installmentNextPeriod(plan) else { return }
+                                amountText = pesoInput(period.total)
+                                if accountId.isEmpty || !model.activeAccounts.contains(where: { $0.id == accountId }) {
+                                    accountId = plan.account_id ?? ""
+                                }
+                            }
+                            if let plan = selectedRepaymentPlan, let period = model.installmentNextPeriod(plan) {
+                                Text("Next: payment \(period.index + 1) of \(plan.months) · \(HatiFormat.money(period.total)) · due \(HatiFormat.dayLabel(period.dueDate))\(plan.auto_post ? " · auto-pays on the due date" : "")")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(HatiFormat.muted)
+                                Text("The amount first pays this month's installment and following months oldest-first; anything left over is recorded as a plain card repayment.")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(HatiFormat.muted)
                             }
                         }
                         Picker("From account", selection: $accountId) {
@@ -329,6 +381,9 @@ struct AddTransactionView: View {
             }
             .scrollContentBackground(.hidden)
             .background(HatiFormat.cream)
+            .onChange(of: repaymentPlanIds) { _, ids in
+                if !installmentId.isEmpty && !ids.contains(installmentId) { installmentId = "" }
+            }
             .navigationTitle("Add transaction")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -376,7 +431,14 @@ struct AddTransactionView: View {
             saving = true
             defer { saving = false }
             do {
-                try await model.addCardRepayment(card: card, amountCentavos: centavos, account: account, date: dateString, note: trimmedNote)
+                _ = try await model.repayCard(
+                    card: card,
+                    plan: selectedRepaymentPlan,
+                    amountCentavos: centavos,
+                    account: account,
+                    date: dateString,
+                    note: trimmedNote
+                )
                 dismiss()
             } catch {
                 errorText = error.localizedDescription

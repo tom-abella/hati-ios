@@ -34,7 +34,14 @@ account (email + password). No backend changes are needed.
 - **Transactions** — list for the selected month, add new income/expense (account or credit
   card funding) or **Repay card** (pick the card to repay + the funding account; the amount is
   added back to the card's available credit and deducted from that account, and is not counted
-  as income or spending), tap to edit (card purchases only allow category/note; repayments
+  as income or spending). If the chosen card has active installment plans, the Repay card
+  sheet adds an **Apply to installment** picker: "Plain repayment" (default) or
+  "Pay <plan> · 3/6 – ₱X". Picking a plan pre-fills that month's exact total and shows the
+  next due period (with "auto-pays on the due date" for auto-post plans); pay an amount equal
+  to one period to pay exactly that installment, or enter more to cover consecutive periods
+  oldest-first (each posts its normal payment + interest rows) with any leftover recorded as
+  a plain card repayment row. Too-small amounts are rejected before anything changes.
+  Tap to edit (card purchases only allow category/note; repayments
   allow amount/date/account/note), swipe to delete (tombstone), Export CSV. Requires running
   `sql/20261215110000_card_repayment_transactions.sql` once in Supabase (relaxes the
   `transactions_type_check` constraint to allow `card_payment`); until then repayments stay

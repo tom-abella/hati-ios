@@ -2089,6 +2089,80 @@ final class AppModel: ObservableObject {
         await commitChange()
     }
 
+    /// Repay a card from the Repay card sheet. With no plan this is a plain repayment.
+    /// With a plan chosen, the amount covers that plan's next unpaid period(s) oldest-first
+    /// using the deterministic installment payment rows (and interest rows); any leftover
+    /// after the covered periods is recorded as a plain card repayment row.
+    @discardableResult
+    func repayCard(
+        card: CardRow,
+        plan: InstallmentRow?,
+        amountCentavos: Int,
+        account: AccountRow,
+        date: String,
+        note: String
+    ) async throws -> (periodsPaid: Int, remainder: Int) {
+        guard amountCentavos > 0 else { throw HatiAPIError(message: "Enter an amount greater than zero.") }
+        guard HatiDate.date(from: date) != nil else { throw HatiAPIError(message: "Choose a date.") }
+        let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleanNote.count <= 250 else { throw HatiAPIError(message: "Keep the note to 250 characters or fewer.") }
+        guard let plan else {
+            try await addCardRepayment(card: card, amountCentavos: amountCentavos, account: account, date: date, note: cleanNote)
+            return (0, 0)
+        }
+        guard plan.deleted_at == nil else { throw HatiAPIError(message: "This installment was cancelled.") }
+        guard plan.card_id == card.id else { throw HatiAPIError(message: "That installment belongs to a different card.") }
+        let unpaid = InstallmentMath.periods(plan).filter { !InstallmentMath.isPaid(plan: plan, period: $0, transactions: transactions) }
+        guard let first = unpaid.first else { throw HatiAPIError(message: "All installments on this plan are already paid.") }
+        guard amountCentavos >= first.total else {
+            throw HatiAPIError(message: "Enter at least \(HatiFormat.money(first.total)) to pay installment \(first.index + 1) of \(plan.months).")
+        }
+        if plan.account_id != account.id {
+            if let index = installments.firstIndex(where: { $0.id == plan.id }) {
+                installments[index].account_id = account.id
+            }
+            enqueue(kind: "installment.update", data: ["id": plan.id, "changes": ["account_id": account.id]])
+        }
+        var remaining = amountCentavos
+        var paid = 0
+        for period in unpaid {
+            guard remaining >= period.total else { break }
+            appendInstallmentPayment(plan: plan, period: period, account: account, date: date)
+            remaining -= period.total
+            paid += 1
+        }
+        if remaining > 0 {
+            let id = HatiUUID.random()
+            let remainderNote = cleanNote.isEmpty ? "Remainder of installment payment" : cleanNote
+            transactions.insert(TxRow(
+                id: id,
+                type: "card_payment",
+                amount: remaining,
+                category: "Card payment",
+                date: date,
+                account: account.name,
+                note: remainderNote,
+                card_id: card.id,
+                account_id: account.id,
+                deleted_at: nil
+            ), at: 0)
+            enqueue(kind: "tx.create", data: [
+                "id": id,
+                "type": "card_payment",
+                "amount": remaining,
+                "category": "Card payment",
+                "date": date,
+                "account": account.name,
+                "account_id": account.id,
+                "card_id": card.id,
+                "note": remainderNote,
+                "ignoreDuplicates": false,
+            ])
+        }
+        await commitChange()
+        return (paid, remaining)
+    }
+
     func cancelInstallment(_ plan: InstallmentRow) async {
         installments.removeAll { $0.id == plan.id }
         enqueue(kind: "installment.update", data: ["id": plan.id, "changes": ["deleted_at": HatiDate.isoString(Date())]])
