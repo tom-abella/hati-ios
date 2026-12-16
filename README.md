@@ -75,9 +75,13 @@ account (email + password). No backend changes are needed.
   - **Hati Transactions** — latest transactions (category, note/account or card, amount, date)
     plus this month's spent / income totals.
   Tiles open Hati via `hati://tab/<overview|plan|accounts|transactions|cards|reminders|split>`.
-  **Privacy mask**: tap the small Hati logo in any widget header (it's a hidden button using
-  the Toggle Hati Widget Privacy App Intent) to mask every peso amount on all widgets as
-  "₱••••"; tap again to reveal. Labels, names, dates and counts stay visible.
+  **Privacy mask**: tap the small Hati logo in any widget header to mask every peso amount on
+  all widgets as "₱••••"; tap again to reveal. Because the logo is a plain `hati://privacy/toggle`
+  link (not an App Intent button), it also works when the widget sits in a Home Screen stack —
+  tapping it opens Hati, flips the App Group flag, reloads all timelines and shows a banner; go
+  back to Home to see the masked widget. Labels, names, dates and counts stay visible. Also
+  available in the Hati menu as "Hide/Show widget amounts" and in Shortcuts as
+  "Toggle Hati Widget Privacy".
 - Shortcuts / Siri (App Intents in `Hati/HatiIntents.swift`): "Mark Hati Reminder Paid"
   (picks a reminder, monthly ones move to next month), "Add Hati Expense" (amount, **Category**
   pop-up picker from your categories, optional note, and **Paid with** — pick any account or

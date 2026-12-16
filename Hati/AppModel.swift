@@ -80,6 +80,18 @@ final class AppModel: ObservableObject {
 
     var pendingCount: Int { pendingOps.count }
 
+    /// Flips the widget privacy mask ("₱••••") and reloads the widget timelines.
+    func toggleWidgetPrivacy() {
+        let hidden = HatiStore.togglePrivacyHidden()
+        WidgetCenter.shared.reloadAllTimelines()
+        let message = hidden ? "Widget amounts hidden — go back to your Home Screen to see." : "Widget amounts visible again."
+        info = message
+        Task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if self.info == message { self.info = nil }
+        }
+    }
+
     var activeBreakdowns: [BreakdownRow] { breakdowns.filter { $0.deleted_at == nil && !$0.isArchived } }
     var archivedBreakdowns: [BreakdownRow] { breakdowns.filter { $0.deleted_at == nil && $0.isArchived } }
 
@@ -117,6 +129,11 @@ final class AppModel: ObservableObject {
     func open(_ url: URL) {
         guard url.scheme?.lowercased() == HatiLink.scheme else { return }
         let segments = ([url.host ?? ""] + url.pathComponents.filter { $0 != "/" }).map { $0.lowercased() }
+        // Widget logo tap: works even when the widget sits in a stack (plain link -> app).
+        if segments.first == "privacy", segments.dropFirst().first == "toggle" {
+            toggleWidgetPrivacy()
+            return
+        }
         let name = segments.first == "tab" ? segments.dropFirst().first : segments.first
         guard let name, let tab = HatiSection.allCases.first(where: { $0.rawValue.lowercased() == name }) else { return }
         requestedTab = tab

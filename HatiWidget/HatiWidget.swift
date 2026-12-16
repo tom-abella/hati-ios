@@ -55,16 +55,16 @@ struct HatiProvider: TimelineProvider {
 }
 
 /// The small Hati logo doubles as a "secret" button: tapping it toggles hidden amounts on all
-/// widgets (privacy mask "₱••••"); tap again to reveal. Also available via Shortcuts.
+/// widgets (privacy mask "₱••••"); tap again to reveal. A plain deep link (not an App Intent
+/// button) so it also works when the widget is placed inside a Home Screen widget stack.
 private struct HatiSecretLogo: View {
     let size: CGFloat
 
     var body: some View {
         #if canImport(UIKit)
-        Button(intent: HatiTogglePrivacyIntent()) {
+        Link(destination: HatiLink.privacyToggle) {
             HatiMark(size: size, color: HatiFormat.paleGreen)
         }
-        .buttonStyle(.plain)
         #else
         HatiMark(size: size, color: HatiFormat.paleGreen)
         #endif
@@ -496,12 +496,15 @@ struct HatiLargeView: View {
                             .foregroundStyle(.white)
                             .lineLimit(1)
                             .minimumScaleFactor(0.65)
+                            .truncationMode(.tail)
                         Spacer(minLength: 2)
                         Text("\(tx.type == "income" ? "+" : "-")\(HatiPrivacy.money(tx.amount, decimals: false))")
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(tx.type == "income" ? HatiFormat.lightSage : HatiFormat.amber)
                             .lineLimit(1)
                             .minimumScaleFactor(0.65)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .layoutPriority(1)
                     }
                 }
             }
@@ -1100,12 +1103,15 @@ private struct TxRowView: View {
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
+                    .truncationMode(.tail)
                 Text(txDetail(tx))
                     .font(.system(size: 8.5))
                     .foregroundStyle(HatiFormat.lightSage)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
+                    .truncationMode(.tail)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 1) {
                 Text("\(tx.type == "income" ? "+" : "-")\(HatiPrivacy.money(tx.amount, decimals: false))")
@@ -1113,13 +1119,16 @@ private struct TxRowView: View {
                     .foregroundStyle(tx.type == "income" ? HatiFormat.paleGreen : HatiFormat.amber)
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
+                    .fixedSize(horizontal: true, vertical: false)
                 if showDate {
                     Text(HatiFormat.dayLabel(tx.date))
                         .font(.system(size: 8))
                         .foregroundStyle(HatiFormat.lightSage.opacity(0.85))
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
+            .layoutPriority(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

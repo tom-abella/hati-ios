@@ -29,6 +29,11 @@ struct MainShell: View {
                     .padding(.horizontal, 20)
                     .padding(.bottom, 8)
             }
+            if let info = model.info {
+                NoticeBanner(message: info)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 8)
+            }
             switch section {
             case .overview:
                 OverviewSection()
@@ -87,6 +92,11 @@ struct MainShell: View {
                     Task { await model.refresh() }
                 } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
+                }
+                Button {
+                    model.toggleWidgetPrivacy()
+                } label: {
+                    Label(HatiStore.privacyHidden() ? "Show widget amounts" : "Hide widget amounts", systemImage: HatiStore.privacyHidden() ? "eye" : "eye.slash")
                 }
                 Button(role: .destructive) {
                     showSignOutConfirm = true

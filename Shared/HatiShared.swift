@@ -83,6 +83,8 @@ struct ReminderSnapshot: Codable, Identifiable, Equatable {
 /// Deep links used by the widget and Shortcuts (hati://tab/<section>).
 enum HatiLink {
     static let scheme = "hati"
+    /// Opens Hati and flips the widget privacy mask (used by the logo button on widgets).
+    static let privacyToggle = URL(string: "hati://privacy/toggle")!
 
     static func tab(_ name: String) -> URL {
         URL(string: "\(scheme)://tab/\(name.lowercased())")!
