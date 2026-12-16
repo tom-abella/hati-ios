@@ -41,7 +41,15 @@ account (email + password). No backend changes are needed.
   queued on the phone.
 - **Cards** — add/edit/remove credit cards, estimated available credit per card (limit −
   card expenses + paid reminders / statement allocations + card repayments) and Outstanding
-  (purchases not yet paid or repaid).
+  (purchases not yet paid or repaid). **Installments**: New installment turns a card purchase
+  into N monthly payments (interest: none, monthly add-on %, or total ₱; funding account;
+  optional auto-post). The purchase is recorded today as a card expense; each Pay / auto-post
+  posts a card repayment row (funding account → card) plus a monthly "Installment interest"
+  card expense, so available credit is restored by the principal and the account is debited
+  the full monthly payment. Plans show paid x of N, next due date, progress bar, remaining
+  principal and interest; swipe for Pay / Edit / Cancel. Requires running
+  `sql/20261215120000_card_installments.sql` once in Supabase (plus the repayment migration);
+  until then installment changes stay queued on the phone.
 - **Reminders** — payment reminders with due dates, optional credit-card amount and
   statement closing date, optional notify time (Asia/Manila); Mark paid / Undo payment
   (via `save_payment_reminder_v3` RPC with optimistic version checks); statement review
@@ -66,7 +74,10 @@ account (email + password). No backend changes are needed.
     amounts and a due count badge.
   - **Hati Transactions** — latest transactions (category, note/account or card, amount, date)
     plus this month's spent / income totals.
-  Tiles open Hati via `hati://tab/<overview|plan|accounts|transactions|cards|reminders>`.
+  Tiles open Hati via `hati://tab/<overview|plan|accounts|transactions|cards|reminders|split>`.
+  **Privacy mask**: tap the small Hati logo in any widget header (it's a hidden button using
+  the Toggle Hati Widget Privacy App Intent) to mask every peso amount on all widgets as
+  "₱••••"; tap again to reveal. Labels, names, dates and counts stay visible.
 - Shortcuts / Siri (App Intents in `Hati/HatiIntents.swift`): "Mark Hati Reminder Paid"
   (picks a reminder, monthly ones move to next month), "Add Hati Expense" (amount, **Category**
   pop-up picker from your categories, optional note, and **Paid with** — pick any account or

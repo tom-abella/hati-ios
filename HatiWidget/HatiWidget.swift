@@ -54,6 +54,23 @@ struct HatiProvider: TimelineProvider {
     }
 }
 
+/// The small Hati logo doubles as a "secret" button: tapping it toggles hidden amounts on all
+/// widgets (privacy mask "₱••••"); tap again to reveal. Also available via Shortcuts.
+private struct HatiSecretLogo: View {
+    let size: CGFloat
+
+    var body: some View {
+        #if canImport(UIKit)
+        Button(intent: HatiTogglePrivacyIntent()) {
+            HatiMark(size: size, color: HatiFormat.paleGreen)
+        }
+        .buttonStyle(.plain)
+        #else
+        HatiMark(size: size, color: HatiFormat.paleGreen)
+        #endif
+    }
+}
+
 // MARK: - Widget view
 
 struct HatiWidgetView: View {
@@ -101,7 +118,7 @@ private struct MiniStat: View {
                     .tracking(1.0)
                     .foregroundStyle(HatiFormat.lightSage)
             }
-            Text(HatiFormat.money(value, decimals: false))
+            Text(HatiPrivacy.money(value, decimals: false))
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
@@ -116,7 +133,7 @@ private struct HatiWidgetHeader: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            HatiMark(size: 11, color: HatiFormat.paleGreen)
+            HatiSecretLogo(size: 11)
             Text(compact ? "HATI · \(HatiFormat.shortMonth(snapshot.month))" : "HATI · \(snapshot.monthTitle.uppercased())")
                 .font(.system(size: 8.5, weight: .bold))
                 .tracking(1.0)
@@ -200,7 +217,7 @@ struct HatiSmallView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 5) {
-                HatiMark(size: 13, color: HatiFormat.paleGreen)
+                HatiSecretLogo(size: 13)
                 Text("HATI")
                     .font(.system(size: 9.5, weight: .bold))
                     .tracking(1.5)
@@ -224,7 +241,7 @@ struct HatiSmallView: View {
                 .font(.system(size: 8.5, weight: .bold))
                 .tracking(1.1)
                 .foregroundStyle(HatiFormat.lightSage)
-            Text(HatiFormat.signedMoney(snapshot.net, decimals: false))
+            Text(HatiPrivacy.signedMoney(snapshot.net, decimals: false))
                 .font(.system(size: 26, weight: .regular, design: .serif))
                 .foregroundStyle(.white)
                 .lineLimit(1)
@@ -270,7 +287,7 @@ struct HatiMediumTabsView: View {
         TabTile(link: HatiLink.tab("overview")) {
             TileText(
                 eyebrow: "OVERVIEW",
-                value: HatiFormat.signedMoney(snapshot.net, decimals: false),
+                value: HatiPrivacy.signedMoney(snapshot.net, decimals: false),
                 detail: "Net · \(HatiFormat.shortMonth(snapshot.month))"
             )
         }
@@ -281,7 +298,7 @@ struct HatiMediumTabsView: View {
             if let bill = snapshot.nextBill {
                 TileText(
                     eyebrow: "PLAN",
-                    value: HatiFormat.money(bill.amount, decimals: false),
+                    value: HatiPrivacy.money(bill.amount, decimals: false),
                     detail: "\(bill.name) · \(HatiFormat.dayLabel(bill.date))"
                 )
             } else {
@@ -294,7 +311,7 @@ struct HatiMediumTabsView: View {
         TabTile(link: HatiLink.tab("accounts")) {
             TileText(
                 eyebrow: "ACCOUNTS",
-                value: HatiFormat.money(snapshot.accountsTotal, decimals: false),
+                value: HatiPrivacy.money(snapshot.accountsTotal, decimals: false),
                 detail: snapshot.accounts.isEmpty ? "No accounts yet" : "\(snapshot.accounts.count) account\(snapshot.accounts.count == 1 ? "" : "s")"
             )
         }
@@ -314,7 +331,7 @@ struct HatiMediumTabsView: View {
         TabTile(link: HatiLink.tab("cards")) {
             TileText(
                 eyebrow: "CARDS",
-                value: HatiFormat.money(snapshot.availableCreditTotal, decimals: false),
+                value: HatiPrivacy.money(snapshot.availableCreditTotal, decimals: false),
                 detail: snapshot.cards.isEmpty ? "No cards yet" : "Available credit"
             )
         }
@@ -370,7 +387,7 @@ struct HatiLargeView: View {
                     .font(.system(size: 7.5, weight: .bold))
                     .tracking(0.8)
                     .foregroundStyle(HatiFormat.lightSage)
-                Text(HatiFormat.signedMoney(snapshot.net))
+                Text(HatiPrivacy.signedMoney(snapshot.net))
                     .font(.system(size: 21, weight: .regular, design: .serif))
                     .foregroundStyle(.white)
                     .lineLimit(1)
@@ -396,7 +413,7 @@ struct HatiLargeView: View {
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.65)
-                    Text("\(HatiFormat.dayLabel(bill.date)) · \(HatiFormat.money(bill.amount, decimals: false))")
+                    Text("\(HatiFormat.dayLabel(bill.date)) · \(HatiPrivacy.money(bill.amount, decimals: false))")
                         .font(.system(size: 9.5))
                         .foregroundStyle(HatiFormat.paleGreen)
                         .lineLimit(1)
@@ -424,7 +441,7 @@ struct HatiLargeView: View {
     private var accountsCard: some View {
         TabTile(link: HatiLink.tab("accounts")) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("ACCOUNTS · \(HatiFormat.money(snapshot.accountsTotal, decimals: false))")
+                Text("ACCOUNTS · \(HatiPrivacy.money(snapshot.accountsTotal, decimals: false))")
                     .font(.system(size: 7.5, weight: .bold))
                     .tracking(0.7)
                     .foregroundStyle(HatiFormat.lightSage)
@@ -443,7 +460,7 @@ struct HatiLargeView: View {
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
                             Spacer(minLength: 2)
-                            Text(HatiFormat.money(account.balance, decimals: false))
+                            Text(HatiPrivacy.money(account.balance, decimals: false))
                                 .font(.system(size: 9.5, weight: .semibold))
                                 .foregroundStyle(HatiFormat.paleGreen)
                                 .lineLimit(1)
@@ -466,7 +483,7 @@ struct HatiLargeView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white)
                 if let top = snapshot.topCategories.first {
-                    Text("Top: \(top.name) · \(HatiFormat.money(top.amount, decimals: false))")
+                    Text("Top: \(top.name) · \(HatiPrivacy.money(top.amount, decimals: false))")
                         .font(.system(size: 9))
                         .foregroundStyle(HatiFormat.paleGreen)
                         .lineLimit(1)
@@ -480,7 +497,7 @@ struct HatiLargeView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.65)
                         Spacer(minLength: 2)
-                        Text("\(tx.type == "income" ? "+" : "-")\(HatiFormat.money(tx.amount, decimals: false))")
+                        Text("\(tx.type == "income" ? "+" : "-")\(HatiPrivacy.money(tx.amount, decimals: false))")
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(tx.type == "income" ? HatiFormat.lightSage : HatiFormat.amber)
                             .lineLimit(1)
@@ -498,7 +515,7 @@ struct HatiLargeView: View {
                     .font(.system(size: 7.5, weight: .bold))
                     .tracking(0.8)
                     .foregroundStyle(HatiFormat.lightSage)
-                Text(HatiFormat.money(snapshot.availableCreditTotal, decimals: false))
+                Text(HatiPrivacy.money(snapshot.availableCreditTotal, decimals: false))
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
@@ -514,7 +531,7 @@ struct HatiLargeView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.65)
                         Spacer(minLength: 2)
-                        Text("\(HatiFormat.money(card.available, decimals: false)) / \(HatiFormat.money(card.limit, decimals: false))")
+                        Text("\(HatiPrivacy.money(card.available, decimals: false)) / \(HatiPrivacy.money(card.limit, decimals: false))")
                             .font(.system(size: 8.5, weight: .semibold))
                             .foregroundStyle(HatiFormat.paleGreen)
                             .lineLimit(1)
@@ -575,7 +592,7 @@ struct HatiEmptyWidgetView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 5) {
-                HatiMark(size: 13, color: HatiFormat.paleGreen)
+                HatiSecretLogo(size: 13)
                 Text("HATI")
                     .font(.system(size: 9.5, weight: .bold))
                     .tracking(1.5)
@@ -657,7 +674,7 @@ struct HatiOverviewMediumView: View {
                     .font(.system(size: 8.5, weight: .bold))
                     .tracking(1.1)
                     .foregroundStyle(HatiFormat.lightSage)
-                Text(HatiFormat.signedMoney(snapshot.net))
+                Text(HatiPrivacy.signedMoney(snapshot.net))
                     .font(.system(size: 27, weight: .regular, design: .serif))
                     .foregroundStyle(.white)
                     .lineLimit(1)
@@ -671,9 +688,9 @@ struct HatiOverviewMediumView: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
 
             VStack(alignment: .leading, spacing: 0) {
-                OverviewSideRow(title: "ACCOUNTS", value: HatiFormat.money(snapshot.accountsTotal, decimals: false))
+                OverviewSideRow(title: "ACCOUNTS", value: HatiPrivacy.money(snapshot.accountsTotal, decimals: false))
                 Rectangle().fill(Color.white.opacity(0.14)).frame(height: 1).padding(.vertical, 6)
-                OverviewSideRow(title: "AVAILABLE CREDIT", value: HatiFormat.money(snapshot.availableCreditTotal, decimals: false))
+                OverviewSideRow(title: "AVAILABLE CREDIT", value: HatiPrivacy.money(snapshot.availableCreditTotal, decimals: false))
                 Rectangle().fill(Color.white.opacity(0.14)).frame(height: 1).padding(.vertical, 6)
                 OverviewSideRow(title: "SAVINGS RATE", value: "\(snapshot.savingsRate)%")
             }
@@ -697,7 +714,7 @@ struct HatiOverviewLargeView: View {
                     .font(.system(size: 8.5, weight: .bold))
                     .tracking(1.1)
                     .foregroundStyle(HatiFormat.lightSage)
-                Text(HatiFormat.signedMoney(snapshot.net))
+                Text(HatiPrivacy.signedMoney(snapshot.net))
                     .font(.system(size: 30, weight: .regular, design: .serif))
                     .foregroundStyle(.white)
                     .lineLimit(1)
@@ -731,7 +748,7 @@ struct HatiOverviewLargeView: View {
 
     private var accountsCard: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("ACCOUNTS · \(HatiFormat.money(snapshot.accountsTotal, decimals: false))")
+            Text("ACCOUNTS · \(HatiPrivacy.money(snapshot.accountsTotal, decimals: false))")
                 .font(.system(size: 7.5, weight: .bold))
                 .tracking(0.7)
                 .foregroundStyle(HatiFormat.lightSage)
@@ -750,7 +767,7 @@ struct HatiOverviewLargeView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                         Spacer(minLength: 2)
-                        Text(HatiFormat.money(account.balance, decimals: false))
+                        Text(HatiPrivacy.money(account.balance, decimals: false))
                             .font(.system(size: 9.5, weight: .semibold))
                             .foregroundStyle(HatiFormat.paleGreen)
                             .lineLimit(1)
@@ -785,7 +802,7 @@ struct HatiOverviewLargeView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                         Spacer(minLength: 2)
-                        Text(HatiFormat.money(category.amount, decimals: false))
+                        Text(HatiPrivacy.money(category.amount, decimals: false))
                             .font(.system(size: 9.5, weight: .semibold))
                             .foregroundStyle(HatiFormat.paleGreen)
                             .lineLimit(1)
@@ -849,7 +866,7 @@ struct HatiDuesSmallView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 5) {
-                HatiMark(size: 12, color: HatiFormat.paleGreen)
+                HatiSecretLogo(size: 12)
                 Text("HATI · DUES")
                     .font(.system(size: 9, weight: .bold))
                     .tracking(1.3)
@@ -896,7 +913,7 @@ struct HatiDuesSmallView: View {
                     .foregroundStyle(HatiFormat.paleGreen)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                Text(dueLabel(next.dueDate) + (next.amount > 0 ? " · \(HatiFormat.money(next.amount, decimals: false))" : ""))
+                Text(dueLabel(next.dueDate) + (next.amount > 0 ? " · \(HatiPrivacy.money(next.amount, decimals: false))" : ""))
                     .font(.system(size: 9.5))
                     .foregroundStyle(HatiFormat.lightSage)
                     .lineLimit(1)
@@ -932,7 +949,7 @@ private struct DuesRow: View {
             }
             Spacer(minLength: 4)
             if showAmount, reminder.amount > 0 {
-                Text(HatiFormat.money(reminder.amount, decimals: false))
+                Text(HatiPrivacy.money(reminder.amount, decimals: false))
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(HatiFormat.paleGreen)
                     .lineLimit(1)
@@ -949,7 +966,7 @@ struct HatiDuesMediumView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
-                HatiMark(size: 11, color: HatiFormat.paleGreen)
+                HatiSecretLogo(size: 11)
                 Text("HATI · DUES")
                     .font(.system(size: 8.5, weight: .bold))
                     .tracking(1.1)
@@ -993,7 +1010,7 @@ struct HatiDuesLargeView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
-                HatiMark(size: 11, color: HatiFormat.paleGreen)
+                HatiSecretLogo(size: 11)
                 Text("HATI · DUES · \(snapshot.monthTitle.uppercased())")
                     .font(.system(size: 8.5, weight: .bold))
                     .tracking(1.0)
@@ -1091,7 +1108,7 @@ private struct TxRowView: View {
             }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 1) {
-                Text("\(tx.type == "income" ? "+" : "-")\(HatiFormat.money(tx.amount, decimals: false))")
+                Text("\(tx.type == "income" ? "+" : "-")\(HatiPrivacy.money(tx.amount, decimals: false))")
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(tx.type == "income" ? HatiFormat.paleGreen : HatiFormat.amber)
                     .lineLimit(1)
@@ -1119,7 +1136,7 @@ struct HatiTransactionsSmallView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 5) {
-                HatiMark(size: 12, color: HatiFormat.paleGreen)
+                HatiSecretLogo(size: 12)
                 Text("HATI · SPENDING")
                     .font(.system(size: 9, weight: .bold))
                     .tracking(1.3)
@@ -1140,7 +1157,7 @@ struct HatiTransactionsSmallView: View {
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                Text("\(tx.type == "income" ? "+" : "-")\(HatiFormat.signedMoney(tx.amount, decimals: false).replacingOccurrences(of: "-", with: ""))")
+                Text("\(tx.type == "income" ? "+" : "-")\(HatiPrivacy.signedMoney(tx.amount, decimals: false).replacingOccurrences(of: "-", with: ""))")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(tx.type == "income" ? HatiFormat.paleGreen : HatiFormat.amber)
                     .lineLimit(1)
@@ -1169,7 +1186,7 @@ struct HatiTransactionsMediumView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
-                HatiMark(size: 11, color: HatiFormat.paleGreen)
+                HatiSecretLogo(size: 11)
                 Text("HATI · TRANSACTIONS")
                     .font(.system(size: 8.5, weight: .bold))
                     .tracking(1.1)
@@ -1178,7 +1195,7 @@ struct HatiTransactionsMediumView: View {
                 Text("\(snapshot.txCount) records")
                     .font(.system(size: 8))
                     .foregroundStyle(HatiFormat.lightSage.opacity(0.85))
-                Text("OUT \(HatiFormat.money(snapshot.expenses, decimals: false))")
+                Text("OUT \(HatiPrivacy.money(snapshot.expenses, decimals: false))")
                     .font(.system(size: 8, weight: .semibold))
                     .foregroundStyle(HatiFormat.amber)
                     .lineLimit(1)

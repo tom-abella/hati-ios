@@ -45,6 +45,7 @@ final class AppModel: ObservableObject {
     @Published var breakdowns: [BreakdownRow] = []
     @Published var splitParticipants: [ParticipantRow] = []
     @Published var breakdownExpenses: [BreakdownExpenseRow] = []
+    @Published var installments: [InstallmentRow] = []
     /// Tab requested by a widget/shortcut deep link (hati://tab/<section>); cleared once shown.
     @Published var requestedTab: HatiSection?
     private var hasServerRepeatColumn = false
@@ -71,6 +72,9 @@ final class AppModel: ObservableObject {
         }
         if let stored = session, let split = HatiStore.splitCache(), split.userId == stored.userId {
             applySplit(HatiSplitData(breakdowns: split.breakdowns, participants: split.participants, expenses: split.expenses))
+        }
+        if let stored = session, let cached = HatiStore.installmentCache(), cached.userId == stored.userId {
+            installments = cached.installments
         }
     }
 
@@ -354,6 +358,7 @@ final class AppModel: ObservableObject {
         breakdowns = []
         splitParticipants = []
         breakdownExpenses = []
+        installments = []
         selectedMonth = HatiDate.monthKey()
         didLoad = false
         await HatiNotifications.clear()
@@ -375,6 +380,7 @@ final class AppModel: ObservableObject {
             breakdowns = []
             splitParticipants = []
             breakdownExpenses = []
+            installments = []
             didLoad = false
         }
         session = fresh
@@ -451,6 +457,26 @@ final class AppModel: ObservableObject {
             if let split = try? await api.loadSplit(session: active) {
                 applySplit(split)
             }
+            if let rows = try? await api.loadInstallments(session: active) {
+                applyInstallments(rows)
+            }
+            if postDueInstallmentsIfNeeded() {
+                rebuildSnapshotFromLocal()
+                saveLocalCache()
+                saveInstallmentCache()
+                if let current = latestSession() {
+                    let synced = try await syncPendingOps(session: current)
+                    session = synced.session
+                    HatiStore.save(session: synced.session)
+                }
+                if pendingOps.isEmpty, let current = latestSession() {
+                    let reloaded = try await api.loadAll(session: current)
+                    apply(reloaded.0)
+                    if let rows = try? await api.loadInstallments(session: reloaded.1) {
+                        applyInstallments(rows)
+                    }
+                }
+            }
             isOffline = false
             error = syncWarning
             WidgetCenter.shared.reloadAllTimelines()
@@ -489,6 +515,9 @@ final class AppModel: ObservableObject {
         }
         if let current = session, let split = HatiStore.splitCache(), split.userId == current.userId {
             applySplit(HatiSplitData(breakdowns: split.breakdowns, participants: split.participants, expenses: split.expenses))
+        }
+        if let current = session, let cached = HatiStore.installmentCache(), cached.userId == current.userId {
+            installments = cached.installments
         }
         let count = pendingOps.count
         error = count == 0
@@ -594,6 +623,7 @@ final class AppModel: ObservableObject {
         rebuildSnapshotFromLocal()
         saveLocalCache()
         saveSplitCache()
+        saveInstallmentCache()
         await refresh()
     }
 
@@ -618,12 +648,13 @@ final class AppModel: ObservableObject {
             do {
                 active = try await replay(op, session: active)
             } catch let apiError as HatiAPIError {
-                if let status = apiError.status, status == 404, op.kind.hasPrefix("split.") {
-                    // Split tables not created yet (SQL migration not applied): keep the change queued.
+                if let status = apiError.status, status == 404, (op.kind.hasPrefix("split.") || op.kind.hasPrefix("installment.")) {
+                    // Split/installment tables not created yet (SQL migration not applied): keep queued.
                     remaining.append(op)
                     stopped = true
-                } else if apiError.status == 400, apiError.message.contains("transactions_type_check") {
-                    // Card repayments not enabled yet (SQL migration not applied): keep it queued.
+                } else if apiError.status == 400,
+                          (apiError.message.contains("transactions_type_check") || apiError.message.contains("installment_id") || apiError.message.contains("card_installments")) {
+                    // Card repayment / installment SQL migration not applied yet: keep it queued.
                     remaining.append(op)
                     stopped = true
                 } else if let status = apiError.status, (400..<500).contains(status), status != 401, status != 429 {
@@ -671,7 +702,8 @@ final class AppModel: ObservableObject {
                 accountId: d["account_id"]?.stringValue,
                 cardId: d["card_id"]?.stringValue ?? "",
                 note: d["note"]?.stringValue ?? "",
-                ignoreDuplicates: d["ignoreDuplicates"]?.boolValue ?? false
+                ignoreDuplicates: d["ignoreDuplicates"]?.boolValue ?? false,
+                installmentId: d["installment_id"]?.stringValue
             )
         case "tx.update":
             return try await api.updateTransaction(session: session, id: d["id"]?.stringValue ?? "", changes: d["changes"]?.objectValue?.mapValues { $0.anyValue } ?? [:])
@@ -779,6 +811,26 @@ final class AppModel: ObservableObject {
             )
         case "split.expense.update":
             return try await api.updateBreakdownExpense(
+                session: session,
+                id: d["id"]?.stringValue ?? "",
+                changes: d["changes"]?.objectValue?.mapValues { $0.anyValue } ?? [:]
+            )
+        case "installment.create":
+            return try await api.createInstallment(
+                session: session,
+                id: d["id"]?.stringValue ?? "",
+                userId: d["user_id"]?.stringValue ?? session.userId,
+                cardId: d["card_id"]?.stringValue ?? "",
+                accountId: d["account_id"]?.stringValue,
+                name: d["name"]?.stringValue ?? "",
+                principal: d["principal"]?.intValue ?? 0,
+                months: d["months"]?.intValue ?? 1,
+                totalInterest: d["total_interest"]?.intValue ?? 0,
+                firstDueDate: d["first_due_date"]?.stringValue ?? HatiDate.today(),
+                autoPost: d["auto_post"]?.boolValue ?? false
+            )
+        case "installment.update":
+            return try await api.updateInstallment(
                 session: session,
                 id: d["id"]?.stringValue ?? "",
                 changes: d["changes"]?.objectValue?.mapValues { $0.anyValue } ?? [:]
@@ -1778,6 +1830,255 @@ final class AppModel: ObservableObject {
         breakdownExpenses.removeAll { $0.id == expense.id }
         enqueue(kind: "split.expense.update", data: ["id": expense.id, "changes": ["deleted_at": HatiDate.isoString(Date())]])
         await commitChange()
+    }
+
+    // MARK: Card installments
+
+    func installments(for cardId: String) -> [InstallmentRow] {
+        installments
+            .filter { $0.card_id == cardId && $0.deleted_at == nil }
+            .sorted { ($0.created_at ?? "") > ($1.created_at ?? "") }
+    }
+
+    var activeInstallments: [InstallmentRow] {
+        installments.filter { $0.deleted_at == nil }.sorted { ($0.created_at ?? "") > ($1.created_at ?? "") }
+    }
+
+    func installmentPaidCount(_ plan: InstallmentRow) -> Int {
+        InstallmentMath.paidCount(plan: plan, transactions: transactions)
+    }
+
+    func installmentNextPeriod(_ plan: InstallmentRow) -> InstallmentPeriod? {
+        InstallmentMath.nextPeriod(plan: plan, transactions: transactions)
+    }
+
+    func installmentRemaining(_ plan: InstallmentRow) -> Int {
+        InstallmentMath.remainingPrincipal(plan: plan, transactions: transactions)
+    }
+
+    func installmentIsCompleted(_ plan: InstallmentRow) -> Bool {
+        InstallmentMath.isCompleted(plan: plan, transactions: transactions)
+    }
+
+    func installmentMonthly(_ plan: InstallmentRow) -> Int {
+        InstallmentMath.periods(plan).first?.total ?? 0
+    }
+
+    private func saveInstallmentCache() {
+        guard let current = session, !isDemo else { return }
+        HatiStore.saveInstallmentCache(HatiInstallmentCache(userId: current.userId, installments: installments))
+    }
+
+    private func applyInstallments(_ rows: [InstallmentRow]) {
+        installments = rows
+        saveInstallmentCache()
+    }
+
+    @discardableResult
+    func addInstallment(
+        card: CardRow,
+        name: String,
+        principalCentavos: Int,
+        months: Int,
+        totalInterestCentavos: Int,
+        firstDueDate: String,
+        account: AccountRow,
+        autoPost: Bool
+    ) async throws -> String {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw HatiAPIError(message: "Enter an installment name.") }
+        guard clean.count <= 80 else { throw HatiAPIError(message: "Keep the name to 80 characters or fewer.") }
+        guard principalCentavos > 0 else { throw HatiAPIError(message: "Enter a purchase amount greater than zero.") }
+        guard (1...120).contains(months) else { throw HatiAPIError(message: "Choose 1 to 120 months.") }
+        guard totalInterestCentavos >= 0 else { throw HatiAPIError(message: "Interest cannot be negative.") }
+        guard HatiDate.date(from: firstDueDate) != nil else { throw HatiAPIError(message: "Choose the first due date.") }
+        guard let user = session?.userId else { throw HatiAPIError(message: "Sign in first.") }
+        let planId = HatiUUID.random()
+        let purchaseId = HatiUUID.random()
+        let today = HatiDate.today()
+        let plan = InstallmentRow(
+            id: planId,
+            user_id: user,
+            card_id: card.id,
+            account_id: account.id,
+            name: clean,
+            principal: principalCentavos,
+            months: months,
+            total_interest: totalInterestCentavos,
+            first_due_date: firstDueDate,
+            auto_post: autoPost,
+            created_at: HatiDate.isoString(Date()),
+            updated_at: nil,
+            deleted_at: nil
+        )
+        installments.insert(plan, at: 0)
+        // The purchase itself is a card expense: it counts as spending and uses up credit limit.
+        transactions.insert(TxRow(
+            id: purchaseId,
+            type: "expense",
+            amount: principalCentavos,
+            category: "Installments",
+            date: today,
+            account: "",
+            note: clean,
+            card_id: card.id,
+            account_id: nil,
+            deleted_at: nil,
+            installment_id: planId
+        ), at: 0)
+        enqueue(kind: "installment.create", data: [
+            "id": planId,
+            "user_id": user,
+            "card_id": card.id,
+            "account_id": account.id,
+            "name": clean,
+            "principal": principalCentavos,
+            "months": months,
+            "total_interest": totalInterestCentavos,
+            "first_due_date": firstDueDate,
+            "auto_post": autoPost,
+        ])
+        enqueue(kind: "tx.create", data: [
+            "id": purchaseId,
+            "type": "expense",
+            "amount": principalCentavos,
+            "category": "Installments",
+            "date": today,
+            "account": "",
+            "account_id": NSNull(),
+            "card_id": card.id,
+            "note": clean,
+            "ignoreDuplicates": false,
+            "installment_id": planId,
+        ])
+        await commitChange()
+        return planId
+    }
+
+    func updateInstallment(_ plan: InstallmentRow, name: String, account: AccountRow, autoPost: Bool) async throws {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw HatiAPIError(message: "Enter an installment name.") }
+        guard clean.count <= 80 else { throw HatiAPIError(message: "Keep the name to 80 characters or fewer.") }
+        if let index = installments.firstIndex(where: { $0.id == plan.id }) {
+            installments[index].name = clean
+            installments[index].account_id = account.id
+            installments[index].auto_post = autoPost
+        }
+        enqueue(kind: "installment.update", data: ["id": plan.id, "changes": [
+            "name": clean,
+            "account_id": account.id,
+            "auto_post": autoPost,
+        ]])
+        await commitChange()
+    }
+
+    /// Adds the two rows for one paid period to the local ledger and the sync queue:
+    /// a card repayment (funding account → card) and, when interest applies, an interest card
+    /// expense. Deterministic ids keep this idempotent across devices.
+    private func appendInstallmentPayment(plan: InstallmentRow, period: InstallmentPeriod, account: AccountRow, date: String) {
+        let label = "Installment: \(plan.name) \(period.index + 1)/\(plan.months)"
+        let payId = InstallmentMath.paymentId(planId: plan.id, period: period.index)
+        if !transactions.contains(where: { $0.id == payId && $0.deleted_at == nil }) {
+            transactions.insert(TxRow(
+                id: payId,
+                type: "card_payment",
+                amount: period.total,
+                category: "Card payment",
+                date: date,
+                account: account.name,
+                note: label,
+                card_id: plan.card_id,
+                account_id: account.id,
+                deleted_at: nil,
+                installment_id: plan.id
+            ), at: 0)
+            enqueue(kind: "tx.create", data: [
+                "id": payId,
+                "type": "card_payment",
+                "amount": period.total,
+                "category": "Card payment",
+                "date": date,
+                "account": account.name,
+                "account_id": account.id,
+                "card_id": plan.card_id,
+                "note": label,
+                "ignoreDuplicates": true,
+                "installment_id": plan.id,
+            ])
+        }
+        if period.interest > 0 {
+            let interestId = InstallmentMath.interestId(planId: plan.id, period: period.index)
+            if !transactions.contains(where: { $0.id == interestId && $0.deleted_at == nil }) {
+                transactions.insert(TxRow(
+                    id: interestId,
+                    type: "expense",
+                    amount: period.interest,
+                    category: "Installment interest",
+                    date: date,
+                    account: "",
+                    note: label,
+                    card_id: plan.card_id,
+                    account_id: nil,
+                    deleted_at: nil,
+                    installment_id: plan.id
+                ), at: 0)
+                enqueue(kind: "tx.create", data: [
+                    "id": interestId,
+                    "type": "expense",
+                    "amount": period.interest,
+                    "category": "Installment interest",
+                    "date": date,
+                    "account": "",
+                    "account_id": NSNull(),
+                    "card_id": plan.card_id,
+                    "note": label,
+                    "ignoreDuplicates": true,
+                    "installment_id": plan.id,
+                ])
+            }
+        }
+    }
+
+    func payInstallment(_ plan: InstallmentRow, period: InstallmentPeriod? = nil, account: AccountRow? = nil) async throws {
+        guard plan.deleted_at == nil else { throw HatiAPIError(message: "This installment was cancelled.") }
+        guard let target = period ?? installmentNextPeriod(plan) else {
+            throw HatiAPIError(message: "All installments are already paid.")
+        }
+        guard !InstallmentMath.isPaid(plan: plan, period: target, transactions: transactions) else {
+            throw HatiAPIError(message: "That installment is already paid.")
+        }
+        let fundId = account?.id ?? plan.account_id
+        guard let fund = activeAccounts.first(where: { $0.id == fundId }) ?? account else {
+            throw HatiAPIError(message: "Choose a funding account for this installment.")
+        }
+        if fund.id != plan.account_id {
+            if let index = installments.firstIndex(where: { $0.id == plan.id }) {
+                installments[index].account_id = fund.id
+            }
+            enqueue(kind: "installment.update", data: ["id": plan.id, "changes": ["account_id": fund.id]])
+        }
+        appendInstallmentPayment(plan: plan, period: target, account: fund, date: HatiDate.today())
+        await commitChange()
+    }
+
+    func cancelInstallment(_ plan: InstallmentRow) async {
+        installments.removeAll { $0.id == plan.id }
+        enqueue(kind: "installment.update", data: ["id": plan.id, "changes": ["deleted_at": HatiDate.isoString(Date())]])
+        await commitChange()
+    }
+
+    /// Auto-post due monthly payments for plans with auto_post on (like auto-posted salary).
+    private func postDueInstallmentsIfNeeded() -> Bool {
+        let today = HatiDate.today()
+        var posted = false
+        for plan in installments where plan.deleted_at == nil && plan.auto_post {
+            guard let account = activeAccounts.first(where: { $0.id == plan.account_id }) else { continue }
+            while let period = InstallmentMath.nextPeriod(plan: plan, transactions: transactions), period.dueDate <= today {
+                appendInstallmentPayment(plan: plan, period: period, account: account, date: period.dueDate)
+                posted = true
+            }
+        }
+        return posted
     }
 
     // MARK: Notifications

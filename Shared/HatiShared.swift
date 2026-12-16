@@ -291,6 +291,7 @@ enum HatiStore {
     private static var cacheURL: URL { containerURL.appendingPathComponent("hati-local-cache.json") }
     private static var pendingURL: URL { containerURL.appendingPathComponent("hati-pending-ops.json") }
     private static var splitURL: URL { containerURL.appendingPathComponent("hati-split-cache.json") }
+    private static var installmentURL: URL { containerURL.appendingPathComponent("hati-installments-cache.json") }
 
     static func localCache() -> HatiLocalCache? {
         guard let data = try? Data(contentsOf: cacheURL) else { return nil }
@@ -330,10 +331,42 @@ enum HatiStore {
         }
     }
 
+    static func installmentCache() -> HatiInstallmentCache? {
+        guard let data = try? Data(contentsOf: installmentURL) else { return nil }
+        return try? decoder.decode(HatiInstallmentCache.self, from: data)
+    }
+
+    static func saveInstallmentCache(_ cache: HatiInstallmentCache) {
+        _ = containerURL
+        if let data = try? encoder.encode(cache) {
+            try? data.write(to: installmentURL, options: .atomic)
+        }
+    }
+
     static func clearOfflineData() {
         try? FileManager.default.removeItem(at: cacheURL)
         try? FileManager.default.removeItem(at: pendingURL)
         try? FileManager.default.removeItem(at: splitURL)
+        try? FileManager.default.removeItem(at: installmentURL)
+    }
+
+    // MARK: Widget privacy (hidden-amounts toggle lives in the App Group defaults)
+
+    private static let privacyKey = "hati.privacy.hidden"
+
+    static func privacyHidden() -> Bool {
+        defaults.bool(forKey: privacyKey)
+    }
+
+    static func setPrivacyHidden(_ hidden: Bool) {
+        defaults.set(hidden, forKey: privacyKey)
+    }
+
+    @discardableResult
+    static func togglePrivacyHidden() -> Bool {
+        let next = !privacyHidden()
+        setPrivacyHidden(next)
+        return next
     }
 
     /// Filesystem path of the cached records file (for diagnostics).

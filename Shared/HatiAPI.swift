@@ -19,6 +19,7 @@ struct TxRow: Codable, Identifiable, Equatable {
     let card_id: String?
     let account_id: String?
     let deleted_at: String?
+    var installment_id: String? = nil
 }
 
 struct AccountRow: Codable, Identifiable, Equatable {
@@ -266,15 +267,22 @@ struct HatiAPI {
         }
     }
 
+    /// Loads transactions with the optional installment_id column when the SQL migration is
+    /// applied, falling back to the original column set otherwise.
+    private func loadTransactions(token: String) async throws -> [TxRow] {
+        let columns = "select=id,type,amount,category,date,account,note,card_id,account_id,deleted_at"
+        let filter = "&deleted_at=is.null&order=date.desc,created_at.desc&limit=2000"
+        if let rows: [TxRow] = try? await getRows("rest/v1/transactions", query: columns + ",installment_id" + filter, token: token) {
+            return rows
+        }
+        return try await getRows("rest/v1/transactions", query: columns + filter, token: token)
+    }
+
     func loadAll(session: HatiSession) async throws -> (HatiData, HatiSession) {
         let active = try await validSession(session)
         let token = active.accessToken
 
-        async let transactions: [TxRow] = getRows(
-            "rest/v1/transactions",
-            query: "select=id,type,amount,category,date,account,note,card_id,account_id,deleted_at&deleted_at=is.null&order=date.desc,created_at.desc&limit=2000",
-            token: token
-        )
+        async let transactions: [TxRow] = loadTransactions(token: token)
         async let accounts: [AccountRow] = getRows(
             "rest/v1/accounts",
             query: "select=id,name,type,opening_balance,target_amount,deleted_at&deleted_at=is.null&order=name.asc&limit=500",
@@ -348,7 +356,8 @@ struct HatiAPI {
         accountId: String?,
         cardId: String,
         note: String,
-        ignoreDuplicates: Bool = false
+        ignoreDuplicates: Bool = false,
+        installmentId: String? = nil
     ) async throws -> HatiSession {
         let active = try await validSession(session)
         var payload: [String: Any] = [
@@ -362,6 +371,7 @@ struct HatiAPI {
             "card_id": cardId,
         ]
         payload["account_id"] = accountId ?? NSNull()
+        if let installmentId { payload["installment_id"] = installmentId }
         try await write(
             path: "rest/v1/transactions",
             payload: payload,
@@ -631,6 +641,55 @@ struct HatiAPI {
             "expense_date": date,
         ]
         try await write(path: "rest/v1/breakdown_expenses", payload: payload, token: active.accessToken, fallback: "Could not save this expense.")
+        return active
+    }
+
+    // MARK: Card installments
+
+    func loadInstallments(session: HatiSession) async throws -> [InstallmentRow] {
+        let active = try await validSession(session)
+        return try await getRows(
+            "rest/v1/card_installments",
+            query: "select=id,card_id,account_id,name,principal,months,total_interest,first_due_date,auto_post,created_at,updated_at,deleted_at&deleted_at=is.null&order=created_at.desc&limit=500",
+            token: active.accessToken
+        )
+    }
+
+    func createInstallment(
+        session: HatiSession,
+        id: String,
+        userId: String,
+        cardId: String,
+        accountId: String?,
+        name: String,
+        principal: Int,
+        months: Int,
+        totalInterest: Int,
+        firstDueDate: String,
+        autoPost: Bool
+    ) async throws -> HatiSession {
+        let active = try await validSession(session)
+        var payload: [String: Any] = [
+            "id": id,
+            "user_id": userId,
+            "card_id": cardId,
+            "name": name,
+            "principal": principal,
+            "months": months,
+            "total_interest": totalInterest,
+            "first_due_date": firstDueDate,
+            "auto_post": autoPost,
+        ]
+        payload["account_id"] = accountId ?? NSNull()
+        try await write(path: "rest/v1/card_installments", payload: payload, token: active.accessToken, fallback: "Could not save this installment.")
+        return active
+    }
+
+    func updateInstallment(session: HatiSession, id: String, changes: [String: Any]) async throws -> HatiSession {
+        let active = try await validSession(session)
+        var payload = changes
+        payload["updated_at"] = HatiDate.isoString(Date())
+        try await write(path: "rest/v1/card_installments", query: "id=eq.\(id)", method: "PATCH", payload: payload, token: active.accessToken, fallback: "Could not update this installment.")
         return active
     }
 
