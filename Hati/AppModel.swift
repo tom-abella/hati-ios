@@ -80,11 +80,22 @@ final class AppModel: ObservableObject {
 
     var pendingCount: Int { pendingOps.count }
 
+    @Published var appPrivacyHidden: Bool = HatiStore.appPrivacyHidden()
+
     /// Flips the widget privacy mask ("₱••••") and reloads the widget timelines.
     func toggleWidgetPrivacy() {
         let hidden = HatiStore.togglePrivacyHidden()
         WidgetCenter.shared.reloadAllTimelines()
-        let message = hidden ? "Widget amounts hidden — go back to your Home Screen to see." : "Widget amounts visible again."
+        showTransientInfo(hidden ? "Widget amounts hidden — go back to your Home Screen to see." : "Widget amounts visible again.")
+    }
+
+    /// Flips the in-app eye mask ("₱••••") for every amount displayed inside the app.
+    func toggleAppPrivacy() {
+        appPrivacyHidden = HatiStore.toggleAppPrivacyHidden()
+        showTransientInfo(appPrivacyHidden ? "Amounts hidden — tap the eye to show them." : "Amounts visible again.")
+    }
+
+    private func showTransientInfo(_ message: String) {
         info = message
         Task {
             try? await Task.sleep(nanoseconds: 4_000_000_000)

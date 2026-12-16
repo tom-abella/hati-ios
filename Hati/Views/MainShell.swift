@@ -73,6 +73,18 @@ struct MainShell: View {
             }
             Spacer()
             Button {
+                model.toggleAppPrivacy()
+            } label: {
+                Image(systemName: model.appPrivacyHidden ? "eye.slash" : "eye")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(HatiFormat.green)
+                    .frame(width: 40, height: 40)
+                    .background(Color.white)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(HatiFormat.line, lineWidth: 1))
+            }
+            .accessibilityLabel(model.appPrivacyHidden ? "Show amounts" : "Hide amounts")
+            Button {
                 Task { await model.refresh() }
             } label: {
                 Image(systemName: "arrow.clockwise")
@@ -92,6 +104,11 @@ struct MainShell: View {
                     Task { await model.refresh() }
                 } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
+                }
+                Button {
+                    model.toggleAppPrivacy()
+                } label: {
+                    Label(model.appPrivacyHidden ? "Show in-app amounts" : "Hide in-app amounts", systemImage: model.appPrivacyHidden ? "eye" : "eye.slash")
                 }
                 Button {
                     model.toggleWidgetPrivacy()

@@ -4,15 +4,17 @@ import WidgetKit
 
 /// Privacy helpers for widget amounts. Toggling the hidden flag masks every amount shown on
 /// the widgets ("₱••••") until it is toggled back. Amounts stay intact in the stored data.
+/// Separate flags: widget mask (`hati.privacy.hidden`) lives on widgets; the in-app eye
+/// button uses `hati.privacy.appHidden` via `HatiFormat.money`/`signedMoney`.
 enum HatiPrivacy {
     static var isHidden: Bool { HatiStore.privacyHidden() }
 
     static func money(_ centavos: Int, decimals: Bool = true) -> String {
-        isHidden ? "₱••••" : HatiFormat.money(centavos, decimals: decimals)
+        isHidden ? "₱••••" : HatiFormat.rawMoney(centavos, decimals: decimals)
     }
 
     static func signedMoney(_ centavos: Int, decimals: Bool = true) -> String {
-        isHidden ? "₱••••" : HatiFormat.signedMoney(centavos, decimals: decimals)
+        isHidden ? "₱••••" : HatiFormat.rawSignedMoney(centavos, decimals: decimals)
     }
 }
 

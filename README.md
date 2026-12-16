@@ -82,6 +82,9 @@ account (email + password). No backend changes are needed.
   back to Home to see the masked widget. Labels, names, dates and counts stay visible. Also
   available in the Hati menu as "Hide/Show widget amounts" and in Shortcuts as
   "Toggle Hati Widget Privacy".
+  **In-app eye button**: the Hati header has a circular eye button next to refresh (also
+  Menu → Hide in-app amounts) that masks every peso amount inside the app as "₱••••"; tap
+  again to reveal. Separate from the widget mask; editing fields keep raw numbers.
 - Shortcuts / Siri (App Intents in `Hati/HatiIntents.swift`): "Mark Hati Reminder Paid"
   (picks a reminder, monthly ones move to next month), "Add Hati Expense" (amount, **Category**
   pop-up picker from your categories, optional note, and **Paid with** — pick any account or

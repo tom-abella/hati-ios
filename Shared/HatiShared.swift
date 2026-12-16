@@ -371,6 +371,25 @@ enum HatiStore {
         return next
     }
 
+    // MARK: In-app privacy (eye button) — masks amounts inside the app only.
+
+    private static let appPrivacyKey = "hati.privacy.appHidden"
+
+    static func appPrivacyHidden() -> Bool {
+        defaults.bool(forKey: appPrivacyKey)
+    }
+
+    static func setAppPrivacyHidden(_ hidden: Bool) {
+        defaults.set(hidden, forKey: appPrivacyKey)
+    }
+
+    @discardableResult
+    static func toggleAppPrivacyHidden() -> Bool {
+        let next = !appPrivacyHidden()
+        setAppPrivacyHidden(next)
+        return next
+    }
+
     /// Filesystem path of the cached records file (for diagnostics).
     static var offlineCachePath: String { cacheURL.path }
 }
@@ -388,7 +407,18 @@ enum HatiFormat {
     static let lightSage = Color(red: 0xbf / 255.0, green: 0xd0 / 255.0, blue: 0xc1 / 255.0)
     static let paleGreen = Color(red: 0xef / 255.0, green: 0xf4 / 255.0, blue: 0xe8 / 255.0)
 
+    /// Display formatter used across the app. Respects the in-app eye toggle
+    /// (`HatiStore.appPrivacyHidden()`), returning "₱••••" while amounts are hidden.
     static func money(_ centavos: Int, decimals: Bool = true) -> String {
+        HatiStore.appPrivacyHidden() ? "₱••••" : rawMoney(centavos, decimals: decimals)
+    }
+
+    static func signedMoney(_ centavos: Int, decimals: Bool = true) -> String {
+        HatiStore.appPrivacyHidden() ? "₱••••" : rawSignedMoney(centavos, decimals: decimals)
+    }
+
+    /// Unmasked formatter (widgets use HatiPrivacy around these, tests/raw exports use them).
+    static func rawMoney(_ centavos: Int, decimals: Bool = true) -> String {
         let f = NumberFormatter()
         f.numberStyle = .currency
         f.currencyCode = "PHP"
@@ -400,8 +430,8 @@ enum HatiFormat {
         return f.string(from: value as NSDecimalNumber) ?? "₱0"
     }
 
-    static func signedMoney(_ centavos: Int, decimals: Bool = true) -> String {
-        let body = money(abs(centavos), decimals: decimals)
+    static func rawSignedMoney(_ centavos: Int, decimals: Bool = true) -> String {
+        let body = rawMoney(abs(centavos), decimals: decimals)
         return centavos < 0 ? "-\(body)" : body
     }
 
