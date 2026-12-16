@@ -162,7 +162,7 @@ while preserving safety and explicit approval requirements.
 
 ## What this is
 
-Native SwiftUI companion app for the Hati budget web app (`~/Documents/GitHub/Hati`, Next.js PWA) plus a WidgetKit extension and App Intents for Shortcuts. It talks directly to the same Supabase project (PostgREST + `save_payment_reminder_v3` RPC) as the signed-in user — no custom backend. iOS 17+, iPhone only. Repo is public: https://github.com/tom-abella/hati-ios
+Native SwiftUI companion app for the Hati budget web app (Next.js PWA, separate repo) plus a WidgetKit extension and App Intents for Shortcuts. It talks directly to the same Supabase project (PostgREST + `save_payment_reminder_v3` RPC) as the signed-in user — no custom backend. iOS 17+, iPhone only. Repo is public: https://github.com/tom-abella/hati-ios
 
 - Bundle IDs: `com.abella-tl.hati` (app), `com.abella-tl.hati.widget` (extension)
 - App Group: `group.com.abella-tl.hati`; development team `5YX23S56TZ`
@@ -181,7 +181,7 @@ Native SwiftUI companion app for the Hati budget web app (`~/Documents/GitHub/Ha
 ## Build, install, verify
 
 ```sh
-cd ~/Documents/GitHub/hati-ios
+cd hati-ios
 xcodegen generate        # after adding/removing files or project.yml edits
 
 # fast compile check
@@ -264,3 +264,8 @@ xcrun devicectl device process launch --device <YOUR-IPHONE-UDID> com.abella-tl.
 - Allocation: pays as many consecutive unpaid periods oldest-first as the amount covers (each via `appendInstallmentPayment`: deterministic `card_payment` id + note "Installment: <name> i/N", plus an "Installment interest" expense row when interest > 0, with the sheet's date). Any remainder becomes a plain `card_payment` row (random id, user note or "Remainder of installment payment", no `installment_id`). Funding account different from `plan.account_id` updates the plan's `account_id` (queue `installment.update`) like `payInstallment`. One `commitChange()` at the end keeps the queue/replay atomic. Paid state still comes only from deterministic ids — never mark a period paid from an arbitrary repay.
 - `AddTransactionView` (Repay card type): `repaymentPlans` = active plans on the selected card with an unpaid next period (sorted by next due date). Picker "Apply to installment" appears only when non-empty: "Plain repayment" tag "" default + "Pay <plan.name> · <period.index+1>/<months> – ₱total". Selecting a plan sets `amountText = pesoInput(period.total)`, sets the funding account to the plan's account if empty/invalid, and shows next-payment/due/auto-pay helper text. `@State installmentId` resets on type change / card change / when `repaymentPlanIds` changes. Tests: scratch `repay_sheet_test.swift` (23 checks: exact period, multi-period + remainder, too-small rejection leaves state/queue untouched, funding-account switch, completed plan error, plain delegation, deterministic ids/interest rows, balances/credit).
 - The `card_installments` + `transactions.installment_id` migration has been applied in Supabase (repay_sheet_test synced all queued ops live).
+
+## Web parity (web/PWA companion repo)
+
+- The web/PWA companion uses the same Supabase tables (`card_installments`, `transactions.installment_id`), migration files, and deterministic UUIDs (`occurrenceId("installment:<planId>:<period>:pay|int")` with namespace b9d0d0f2-7a6f-5f0e-9a1e-6d3c0b2a4f11). Its `lib/installments.js`, `lib/sync.js` (`repayCard`, `addInstallmentPlan`, `payInstallmentPeriod`, `updateInstallmentPlan`, `cancelInstallmentPlan`, `postDueInstallments`) mirror `Shared/HatiInstallment.swift` + `AppModel.repayCard`. The web repo also has a header eye toggle (`lib/money.js` `setMoneyHidden`) matching the iOS in-app eye button.
+- When changing installment math, ids, allocation rules, or shared SQL, update both repos and run each repo's tests (`swift` probes here; `npm test`, `npm run build` there). Never diverge the deterministic payment/interest ids or the queued op semantics.
